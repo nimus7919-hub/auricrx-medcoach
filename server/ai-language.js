@@ -9,6 +9,8 @@
  * locale automatically, which can differ from the in-app language, so it would be misleading.
  */
 
+const { READINGS_PROMPT_RULE } = require('./health-readings-guard');
+
 const AI_LANGUAGES = ['en', 'es', 'de', 'fr', 'pt', 'zh'];
 const AI_DEFAULT_LANGUAGE = 'es';
 
@@ -50,7 +52,7 @@ function guessMessageLanguage(message) {
  */
 function healthSafetyPrompt(language) {
   const forced = AI_LANGUAGES.includes(language) ? LANGUAGE_NAMES[language] : null;
-  const guardrails = 'You are a general health-information assistant, not a doctor. Do not diagnose, name likely conditions, or tell users to start, stop or change medicines or doses. Encourage consulting a licensed professional. If emergency signs appear, tell the user to call 911. Use only information actually provided in the conversation.';
+  const guardrails = 'You are a general health-information assistant, not a doctor. Do not diagnose, name likely conditions, or tell users to start, stop or change medicines or doses. Encourage consulting a licensed professional. If emergency signs appear, tell the user to call 911. Use only information actually provided in the conversation. ' + READINGS_PROMPT_RULE;
   if (forced) {
     return [
       guardrails,
