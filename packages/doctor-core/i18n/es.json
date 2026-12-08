@@ -353,7 +353,8 @@
         "book_visit": "Agendar visita",
         "seen": "Visto",
         "text_reply": "Enviar respuesta de texto"
-      }
+      },
+      "inboxLoadFailed": "No se pudo cargar su bandeja. Inténtelo de nuevo."
     }
   }
 }

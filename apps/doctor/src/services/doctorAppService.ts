@@ -18,6 +18,11 @@ import {
   type Unsubscribe,
 } from 'firebase/firestore';
 import {
+  activeLinkedPatientIds,
+  mergeInboxMessages,
+  INBOX_MESSAGES_LIMIT,
+} from '../lib/inboxMessages';
+import {
   createUserWithEmailAndPassword,
   signInWithEmailAndPassword,
   signOut as fbSignOut,
@@ -724,10 +729,26 @@ class DoctorAppService {
     const doctorId = uidOrThrow();
     const profile = await this.getDoctorProfile(doctorId);
     if (!isDoctorEntitled(profile)) return [];
-    const snap = await getDocs(
-      query(collection(db, 'doctorPatientMessages'), where('doctorId', '==', doctorId), orderBy('createdAt', 'desc'), limit(100))
+    // One query per active linked patient (doctorId + patientId). The read rule requires
+    // pairLinkActive(doctorId, patientId); a doctorId-only query cannot prove that and is
+    // rejected with PERMISSION_DENIED. Results are merged, de-duplicated and sorted newest first.
+    const links = await this.listPatients();
+    const patientIds = activeLinkedPatientIds(links);
+    const perPatient = await Promise.all(
+      patientIds.map(async (patientId) => {
+        const snap = await getDocs(
+          query(
+            collection(db, 'doctorPatientMessages'),
+            where('doctorId', '==', doctorId),
+            where('patientId', '==', patientId),
+            orderBy('createdAt', 'desc'),
+            limit(INBOX_MESSAGES_LIMIT)
+          )
+        );
+        return snap.docs.map((d) => d.data() as DoctorPatientMessage);
+      })
     );
-    const raw = snap.docs.map((d) => d.data() as DoctorPatientMessage);
+    const raw = mergeInboxMessages(perPatient, INBOX_MESSAGES_LIMIT);
     // Promote due queued items locally when a doctor window is open and not paused
     const promoted = promoteDueMessages(raw, nowIso(), profile?.officeHours);
     for (let i = 0; i < raw.length; i++) {

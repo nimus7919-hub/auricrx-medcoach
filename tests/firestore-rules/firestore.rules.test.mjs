@@ -13,6 +13,8 @@ import {
   doc,
   getDoc,
   getDocs,
+  limit,
+  orderBy,
   query,
   setDoc,
   Timestamp,
@@ -498,5 +500,162 @@ describe('doctor MFA (sign_in_second_factor)', () => {
     await assertSucceeds(getDoc(doc(authed('pat'), 'bitacora', 'pat', 'entries', 'bp')));
     await assertFails(getDoc(doc(doctorAuthed('doc'), 'doctorMfaRecovery', 'doc')));
     await assertFails(getDoc(doc(authed('pat'), 'doctorMfaRecovery', 'doc')));
+  });
+});
+
+describe('patientSharedDocuments (patient-shared document records)', () => {
+  const sharedFile = (patientId, id = 'f1') => ({
+    id,
+    patientId,
+    name: 'Lab result (demo).pdf',
+    addedAt: iso('03'),
+  });
+
+  it('the patient owner can create, read, update and delete their own shared documents', async () => {
+    const pat = authed('pat');
+    await assertSucceeds(setDoc(doc(pat, 'patientSharedDocuments', 'pat', 'files', 'f1'), sharedFile('pat')));
+    await assertSucceeds(getDoc(doc(pat, 'patientSharedDocuments', 'pat', 'files', 'f1')));
+    await assertSucceeds(
+      updateDoc(doc(pat, 'patientSharedDocuments', 'pat', 'files', 'f1'), { name: 'Renamed.pdf' })
+    );
+    await assertSucceeds(getDocs(collection(pat, 'patientSharedDocuments', 'pat', 'files')));
+    await assertSucceeds(deleteDoc(doc(pat, 'patientSharedDocuments', 'pat', 'files', 'f1')));
+  });
+
+  it('another patient cannot read or write someone else\'s shared documents', async () => {
+    await seed(async (db) => {
+      await setDoc(doc(db, 'patientSharedDocuments', 'pat', 'files', 'f1'), sharedFile('pat'));
+    });
+    const other = authed('other');
+    await assertFails(getDoc(doc(other, 'patientSharedDocuments', 'pat', 'files', 'f1')));
+    await assertFails(getDocs(collection(other, 'patientSharedDocuments', 'pat', 'files')));
+    await assertFails(setDoc(doc(other, 'patientSharedDocuments', 'pat', 'files', 'f2'), sharedFile('pat', 'f2')));
+    await assertFails(deleteDoc(doc(other, 'patientSharedDocuments', 'pat', 'files', 'f1')));
+  });
+
+  it('a ready linked doctor (MFA) can read, but cannot write or delete', async () => {
+    await seed(async (db) => {
+      await setDoc(doc(db, 'doctorProfiles', 'doc'), readyProfile('doc'));
+      await setDoc(doc(db, 'doctorPatientAccess', 'doc_pat'), accessDoc('doc', 'pat'));
+      await setDoc(doc(db, 'patientSharedDocuments', 'pat', 'files', 'f1'), sharedFile('pat'));
+    });
+    const doctor = doctorAuthed('doc');
+    // Same query shape as the doctor app digest: orderBy('addedAt', 'desc'), limit(5).
+    await assertSucceeds(
+      getDocs(query(collection(doctor, 'patientSharedDocuments', 'pat', 'files'), orderBy('addedAt', 'desc'), limit(5)))
+    );
+    await assertSucceeds(getDoc(doc(doctor, 'patientSharedDocuments', 'pat', 'files', 'f1')));
+    await assertFails(setDoc(doc(doctor, 'patientSharedDocuments', 'pat', 'files', 'f2'), sharedFile('pat', 'f2')));
+    await assertFails(updateDoc(doc(doctor, 'patientSharedDocuments', 'pat', 'files', 'f1'), { name: 'x' }));
+    await assertFails(deleteDoc(doc(doctor, 'patientSharedDocuments', 'pat', 'files', 'f1')));
+  });
+
+  it('unlinked doctors, revoked links, doctors without MFA and unready doctors cannot read', async () => {
+    await seed(async (db) => {
+      await setDoc(doc(db, 'doctorProfiles', 'doc'), readyProfile('doc'));
+      await setDoc(doc(db, 'doctorProfiles', 'doc2'), readyProfile('doc2'));
+      await setDoc(doc(db, 'doctorPatientAccess', 'doc_pat'), accessDoc('doc', 'pat'));
+      await setDoc(doc(db, 'patientSharedDocuments', 'pat', 'files', 'f1'), sharedFile('pat'));
+    });
+    // Unlinked doctor.
+    await assertFails(getDoc(doc(doctorAuthed('doc2'), 'patientSharedDocuments', 'pat', 'files', 'f1')));
+    // Linked doctor without MFA.
+    await assertFails(getDoc(doc(authed('doc'), 'patientSharedDocuments', 'pat', 'files', 'f1')));
+
+    // Revoked link.
+    await seed(async (db) => {
+      await setDoc(doc(db, 'doctorPatientAccess', 'doc_pat'), accessDoc('doc', 'pat', { status: 'revoked' }));
+    });
+    await assertFails(getDoc(doc(doctorAuthed('doc'), 'patientSharedDocuments', 'pat', 'files', 'f1')));
+
+    // Active link but doctor not verified.
+    await seed(async (db) => {
+      await setDoc(doc(db, 'doctorPatientAccess', 'doc_pat'), accessDoc('doc', 'pat'));
+      await setDoc(doc(db, 'doctorProfiles', 'doc'), readyProfile('doc', { verificationStatus: 'pending_review' }));
+    });
+    await assertFails(getDoc(doc(doctorAuthed('doc'), 'patientSharedDocuments', 'pat', 'files', 'f1')));
+  });
+
+  it('nobody can read the parent doc or list the top-level collection', async () => {
+    await seed(async (db) => {
+      await setDoc(doc(db, 'patientSharedDocuments', 'pat'), { patientId: 'pat' });
+    });
+    await assertFails(getDoc(doc(authed('pat'), 'patientSharedDocuments', 'pat')));
+    await assertFails(getDocs(collection(authed('pat'), 'patientSharedDocuments')));
+  });
+});
+
+describe('doctorPatientMessages list queries (doctor inbox)', () => {
+  function messageDoc(over = {}) {
+    return {
+      id: 'msg_1',
+      linkId: 'link_1',
+      doctorId: 'doc',
+      patientId: 'pat',
+      direction: 'patient_to_doctor',
+      requestType: 'refill',
+      body: 'Necesito surtir mi medicamento',
+      status: 'pending_doctor',
+      createdAt: iso('02'),
+      visibleToDoctorAt: iso('02'),
+      updatedAt: iso('02'),
+      ...over,
+    };
+  }
+
+  it('doctorId-only list is denied; per-patient (doctorId + patientId) list is allowed for an active link', async () => {
+    await seed(async (db) => {
+      await setDoc(doc(db, 'doctorProfiles', 'doc'), readyProfile('doc'));
+      await setDoc(doc(db, 'doctorPatientAccess', 'doc_pat'), accessDoc('doc', 'pat'));
+      await setDoc(doc(db, 'doctorPatientAccess', 'doc_pat2'), accessDoc('doc', 'pat2'));
+      await setDoc(doc(db, 'doctorPatientMessages', 'msg_1'), messageDoc());
+      await setDoc(doc(db, 'doctorPatientMessages', 'msg_2'), messageDoc({ id: 'msg_2', patientId: 'pat2' }));
+    });
+    const doctor = doctorAuthed('doc');
+    const col = collection(doctor, 'doctorPatientMessages');
+    // Old doctor-app inbox query.
+    await assertFails(getDocs(query(col, where('doctorId', '==', 'doc'), orderBy('createdAt', 'desc'), limit(100))));
+    // New per-patient query.
+    await assertSucceeds(
+      getDocs(
+        query(
+          col,
+          where('doctorId', '==', 'doc'),
+          where('patientId', '==', 'pat'),
+          orderBy('createdAt', 'desc'),
+          limit(100)
+        )
+      )
+    );
+    await assertSucceeds(
+      getDocs(
+        query(
+          col,
+          where('doctorId', '==', 'doc'),
+          where('patientId', '==', 'pat2'),
+          orderBy('createdAt', 'desc'),
+          limit(100)
+        )
+      )
+    );
+  });
+
+  it('per-patient list is denied when that pair link is revoked, and for another doctor', async () => {
+    await seed(async (db) => {
+      await setDoc(doc(db, 'doctorProfiles', 'doc'), readyProfile('doc'));
+      await setDoc(doc(db, 'doctorProfiles', 'doc2'), readyProfile('doc2'));
+      await setDoc(doc(db, 'doctorPatientAccess', 'doc_pat'), accessDoc('doc', 'pat', { status: 'revoked' }));
+      await setDoc(doc(db, 'doctorPatientMessages', 'msg_1'), messageDoc());
+    });
+    const q = (db) =>
+      query(
+        collection(db, 'doctorPatientMessages'),
+        where('doctorId', '==', 'doc'),
+        where('patientId', '==', 'pat'),
+        orderBy('createdAt', 'desc'),
+        limit(100)
+      );
+    await assertFails(getDocs(q(doctorAuthed('doc'))));
+    await assertFails(getDocs(q(doctorAuthed('doc2'))));
   });
 });
