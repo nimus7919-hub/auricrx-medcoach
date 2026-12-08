@@ -6,6 +6,7 @@ const vm = require('node:vm');
 const { z } = require('zod');
 const { characterPrompt, appendSafety, detectUrgency, safetyText } = require('./characterPrompts');
 const { explicitAiLanguage, guessMessageLanguage, errorBody } = require('./ai-language');
+const readingGuard = require('./health-readings-guard');
 
 function setup(create) {
   const source = fs.readFileSync(path.join(__dirname, 'index.js'), 'utf8');
@@ -14,7 +15,7 @@ function setup(create) {
   let handler;
   vm.runInNewContext(source.slice(start, end), {
     app: { post(_path, callback) { handler = callback; } }, z,
-    characterPrompt, appendCharacterSafety: appendSafety, detectCharacterUrgency: detectUrgency, explicitAiLanguage, guessMessageLanguage, errorBody,
+    characterPrompt, appendCharacterSafety: appendSafety, detectCharacterUrgency: detectUrgency, explicitAiLanguage, guessMessageLanguage, errorBody, readingGuard,
     client: { chat: { completions: { create } } }, tools: [],
     console: { log() {}, error() {} }, process: { env: {} },
   });

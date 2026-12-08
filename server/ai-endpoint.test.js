@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const { explicitAiLanguage, guessMessageLanguage, healthSafetyPrompt, errorBody, LEGACY_MESSAGES } = require('./ai-language');
+const readingGuard = require('./health-readings-guard');
 
 // Exercise the registered production handler without starting other backend services.
 function setup(create) {
@@ -12,7 +13,7 @@ function setup(create) {
   let handler;
   vm.runInNewContext(source.slice(start, end), {
     app: { post(paths, callback) { assert.deepEqual(Array.from(paths), ['/ask-stream', '/api/ai/stream']); handler = callback; } },
-    client: { chat: { completions: { create } } }, explicitAiLanguage, guessMessageLanguage, healthSafetyPrompt, errorBody,
+    client: { chat: { completions: { create } } }, explicitAiLanguage, guessMessageLanguage, healthSafetyPrompt, errorBody, readingGuard,
     process: { env: {} }, console: { error() {} },
   });
   const res = {

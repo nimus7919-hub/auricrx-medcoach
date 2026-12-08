@@ -1,4 +1,7 @@
 require('dotenv').config({ path: require('path').join(__dirname, '.env'), quiet: true });
+// Log privacy: no prompts, replies, request bodies or health data in the logs (see log-privacy.js).
+const logPrivacy = require('./log-privacy');
+logPrivacy.installLogPrivacy();
 const express = require('express');
 const cors = require("cors");
 const helmet = require("helmet");
@@ -7,6 +10,7 @@ const { z } = require('zod');
 const OpenAI = require('openai');
 const { explicitAiLanguage, guessMessageLanguage, normalizeAiLanguage, healthSafetyPrompt, errorBody } = require('./ai-language');
 const { resolveSuccessLanguage, successText, renderSuccessPage } = require('./success-page');
+const readingGuard = require('./health-readings-guard');
 
 const app = express();
 const port = process.env.PORT || 4000;
@@ -16,6 +20,7 @@ const port = process.env.PORT || 4000;
 app.use(helmet({
   contentSecurityPolicy: false
 }));
+app.use(logPrivacy.requestLogger());
 app.use(express.json({ limit: "1mb" }));
 
 // --- CORS allowlist ---
@@ -73,20 +78,12 @@ function requireDevelopmentAdmin(req, res, next) {
 require('./profeco').install(app, require('./neon').neonClient);
 app.use(['/debug', '/admin', '/api/admin', '/test-tools'], requireDevelopmentAdmin);
 
-const HEALTH_SAFETY_PROMPT = "You are a general health-information assistant, not a doctor. Do not diagnose, name likely conditions, or tell users to start, stop or change medicines or doses. Encourage consulting a licensed professional. If emergency signs appear, tell the user to call 911. Answer in the user's language. Use only information actually provided in the conversation.";
+const HEALTH_SAFETY_PROMPT = "You are a general health-information assistant, not a doctor. Do not diagnose, name likely conditions, or tell users to start, stop or change medicines or doses. Encourage consulting a licensed professional. If emergency signs appear, tell the user to call 911. Answer in the user's language. Use only information actually provided in the conversation. " + readingGuard.READINGS_PROMPT_RULE;
 
 require('./compliance')(app, require('./neon').neonClient, () => stripe);
 
 // --- Your routes here ---
 
-app.use((req, _res, next) => {
-  if (req.method === "POST") {
-    console.log(`[${new Date().toISOString()}] ${req.method} ${req.path} len=${JSON.stringify(req.body || '').length}`);
-  } else {
-    console.log(`[${new Date().toISOString()}] ${req.method} ${req.path}`);
-  }
-  next();
-});
 
 const client = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
 
@@ -818,7 +815,7 @@ const tools = [
 
 // Test endpoint to verify tool calling setup
 app.post('/test-tools', async (req, res) => {
-  console.log('Test tools endpoint called with:', req.body);
+  console.log('Test tools endpoint called');
   const { userData } = req.body || {};
   
   try {
@@ -842,29 +839,29 @@ app.post('/test-tools', async (req, res) => {
       });
 
       const msg = completion.choices[0].message;
-      console.log('AI response:', msg);
+      console.log('AI response received', { tool_calls: msg.tool_calls?.length || 0 });
 
       // If the model asks to call a tool, satisfy it from user data
       if (msg.tool_calls?.length) {
-        console.log('AI wants to call tools:', msg.tool_calls);
+        console.log('AI wants to call tools:', msg.tool_calls.length);
         for (const call of msg.tool_calls) {
           let payload = null;
           switch (call.function.name) {
             case "get_medications":
               payload = userData?.meds || [];
-              console.log('Returning medications:', payload);
+              console.log('Returning medications:', payload.length, 'items');
               break;
             case "get_supplements":
               payload = userData?.supplements || [];
-              console.log('Returning supplements:', payload);
+              console.log('Returning supplements:', payload.length, 'items');
               break;
             case "get_reminders":
               payload = userData?.reminders || [];
-              console.log('Returning reminders:', payload);
+              console.log('Returning reminders:', payload.length, 'items');
               break;
             case "get_herbs":
               payload = userData?.herbs || [];
-              console.log('Returning herbs:', payload);
+              console.log('Returning herbs:', payload.length, 'items');
               break;
             default:
               payload = { error: "unknown tool" };
@@ -887,8 +884,8 @@ app.post('/test-tools', async (req, res) => {
       return;
     }
   } catch (err) {
-    console.error('Test tools error:', err);
-    res.status(500).json({ ok: false, error: err.message });
+    console.error('Test tools error');
+    res.status(500).json({ ok: false, error: 'test_tools_failed' });
   }
 });
 
@@ -912,7 +909,7 @@ app.post('/ask', async (req, res) => {
     
     const parsed = schema.safeParse(req.body);
     if (!parsed.success) {
-      console.log('Schema validation failed:', parsed.error);
+      console.log('Schema validation failed');
       return res.status(400).json(errorBody('bad_request', { fields: [...new Set(parsed.error.issues.map(issue => issue.path.join('.')))] }));
     }
 
@@ -922,6 +919,10 @@ app.post('/ask', async (req, res) => {
     const urgency = detectCharacterUrgency(message);
     if (urgency.emergency) {
       return res.json({ ok: true, reply: appendCharacterSafety('', message, language) });
+    }
+    // Never classify or interpret the user's own readings / results; answer deterministically without the model.
+    if (readingGuard.isReadingInterpretationRequest(message)) {
+      return res.json({ ok: true, reply: readingGuard.readingRefusal(explicitAiLanguage(parsed.data.language, req.body?.userData?.language) || readingGuard.guessLanguage(message)) });
     }
     const messages = [
       {
@@ -948,7 +949,7 @@ app.post('/ask', async (req, res) => {
       });
 
       const msg = completion.choices[0].message;
-      console.log('AI response:', { content: msg.content, tool_calls: msg.tool_calls?.length || 0 });
+      console.log('AI response received', { tool_calls: msg.tool_calls?.length || 0 });
 
       // CRITICAL FIX: Add the AI's message to the messages array FIRST
       messages.push(msg);
@@ -990,9 +991,8 @@ app.post('/ask', async (req, res) => {
         continue;
       }
 
-      // Final answer
-      const text = msg.content?.trim() || '';
-      console.log('Final AI response:', text);
+      // Final answer (content is never logged)
+      const text = readingGuard.enforceNoReadingInterpretation(message, msg.content?.trim() || '', explicitAiLanguage(parsed.data.language, req.body?.userData?.language) || readingGuard.guessLanguage(message));
       res.json({ ok: true, reply: appendCharacterSafety(text, message, language) });
       return;
     }
@@ -1042,6 +1042,12 @@ app.post(['/ask-stream', '/api/ai/stream'], async (req, res) => {
     }));
     // The server-owned, localized safety policy always comes first (previously only the single-message path had it).
     messages = [{ role: 'system', content: healthSafetyPrompt(language) }, ...messages];
+    // Never classify or interpret the user's own readings / results (deterministic, model is not called).
+    const lastUser = [...messages].reverse().find(m => m.role === 'user');
+    if (lastUser && readingGuard.isReadingInterpretationRequest(lastUser.content)) {
+      const refusal = readingGuard.readingRefusal(language || readingGuard.guessLanguage(lastUser.content));
+      return res.type('text/plain').send(refusal);
+    }
 
     if (req.body.stream === false) {
       const completion = await client.chat.completions.create({
@@ -1049,7 +1055,8 @@ app.post(['/ask-stream', '/api/ai/stream'], async (req, res) => {
         messages,
         temperature: 0.2,
       });
-      return res.type('text/plain').send(completion.choices[0]?.message?.content || '');
+      const reply = completion.choices[0]?.message?.content || '';
+      return res.type('text/plain').send(readingGuard.enforceNoReadingInterpretation(lastUser?.content, reply, language || readingGuard.guessLanguage(lastUser?.content)));
     }
 
     res.writeHead(200, {
@@ -1094,6 +1101,10 @@ app.post(['/ask-stream', '/api/ai/stream'], async (req, res) => {
 const { 
   saveMedicationContribution, 
   getMedicationContributions,
+  saveSupplementContribution,
+  getSupplementContributions,
+  saveUserSupplement,
+  getUserSupplements,
   saveUserProfile,
   getUserProfile,
   saveUserMedication,
@@ -2128,9 +2139,7 @@ app.get('/debug/storage', (_req, res) => {
   res.json({
     ok: true,
     contributionsCount: medicationContributions.length,
-    dataFile: DATA_FILE,
-    fileExists: require('fs').existsSync(DATA_FILE),
-    sampleContributions: medicationContributions.slice(0, 2)
+    storage: 'neon'
   });
 });
 
@@ -2283,7 +2292,7 @@ app.post('/api/ai/drug-interactions', verifyUser, async (req, res) => {
     console.log('🔍 Checking drug interactions...');
     
     const completion = await client.chat.completions.create({
-      model: "gpt-3.5-turbo",
+      model: process.env.MODEL || 'gpt-4o-mini',
       messages,
       temperature: 0.3,
       max_tokens: 1500,
@@ -2450,11 +2459,12 @@ app.post('/api/trial/eligibility', async (req, res) => {
       trialUsedAt
     });
   } catch (error) {
-    console.error('❌ Trial eligibility check failed:', error);
+    // Missing / invalid / expired token -> 401, never a 500 (and no internal error text in the body).
+    if (isAuthError(error)) return res.status(401).json({ ok: false, error: 'unauthorized' });
+    console.error('❌ Trial eligibility check failed:', error?.name || 'Error', error?.code || '');
     res.status(500).json({
       ok: false,
-      error: 'eligibility_check_failed',
-      message: error.message
+      error: 'eligibility_check_failed'
     });
   }
 });
@@ -2531,11 +2541,12 @@ app.post('/api/trial/start', async (req, res) => {
       }
     });
   } catch (error) {
-    console.error('❌ Trial start failed:', error);
+    // Missing / invalid / expired token -> 401, never a 500 (and no internal error text in the body).
+    if (isAuthError(error)) return res.status(401).json({ ok: false, error: 'unauthorized' });
+    console.error('❌ Trial start failed:', error?.name || 'Error', error?.code || '');
     res.status(500).json({
       ok: false,
-      error: 'trial_start_failed',
-      message: error.message
+      error: 'trial_start_failed'
     });
   }
 });
@@ -2657,11 +2668,12 @@ app.post('/api/subscription/cancel', async (req, res) => {
       plan: userProfile.plan
     });
   } catch (error) {
-    console.error('❌ Subscription cancellation failed:', error);
+    // Missing / invalid / expired token -> 401, never a 500 (and no internal error text in the body).
+    if (isAuthError(error)) return res.status(401).json({ ok: false, error: 'unauthorized' });
+    console.error('❌ Subscription cancellation failed:', error?.name || 'Error', error?.code || '');
     res.status(500).json({
       ok: false,
-      error: 'cancellation_failed',
-      message: error.message
+      error: 'cancellation_failed'
     });
   }
 });
@@ -2741,11 +2753,12 @@ app.post('/api/subscription/resubscribe', async (req, res) => {
       plan: userProfile.plan
     });
   } catch (error) {
-    console.error('❌ Resubscription failed:', error);
+    // Missing / invalid / expired token -> 401, never a 500 (and no internal error text in the body).
+    if (isAuthError(error)) return res.status(401).json({ ok: false, error: 'unauthorized' });
+    console.error('❌ Resubscription failed:', error?.name || 'Error', error?.code || '');
     res.status(500).json({
       ok: false,
-      error: 'resubscription_failed',
-      message: error.message
+      error: 'resubscription_failed'
     });
   }
 });
@@ -3035,11 +3048,11 @@ app.post('/api/stripe/create-checkout', async (req, res) => {
       url: session.url,
     });
   } catch (error) {
-    console.error('❌ Stripe checkout creation failed:', error);
+    if (isAuthError(error)) return res.status(401).json({ ok: false, error: 'unauthorized' });
+    console.error('❌ Stripe checkout creation failed:', error?.type || error?.name || 'Error');
     res.status(500).json({
       ok: false,
-      error: 'checkout_failed',
-      message: error.message
+      error: 'checkout_failed'
     });
   }
 });
@@ -3730,6 +3743,7 @@ const previsitMounted = mountPreVisitIntakeRoutes(app, { verifyUser, verifyDocto
 startPurgeScheduler(previsitMounted.service);
 
 app.listen(port, () => {
+  logPrivacy.metaLog({ event: 'api_started', port: Number(port) || port, node: process.version });
   console.log(`✅ API running on http://localhost:${port}`);
   console.log('🔥 SERVER IS RUNNING - IF YOU SEE THIS, THE SERVER IS WORKING!');
   console.log('📋 Registered subscription endpoints:');

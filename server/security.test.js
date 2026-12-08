@@ -75,10 +75,11 @@ test('drug interactions rejects system messages and prepends server safety polic
   let handler; let forwarded;
   vm.runInNewContext(registration, {
     app: { post(path, middleware, callback) { handler = callback; } },
-    verifyUser() {}, z, explicitAiLanguage, healthSafetyPrompt, errorBody,
+    verifyUser() {}, z, explicitAiLanguage, healthSafetyPrompt, errorBody, process: { env: {} },
     console: { log() {}, error() {} },
     client: { chat: { completions: { async create(options) {
       forwarded = options.messages;
+      assert.equal(options.model, 'gpt-4o-mini'); // same server model as the other AI calls (gpt-3.5-turbo is retired)
       return { choices: [{ message: { content: 'information' } }] };
     } } } },
   });
@@ -103,7 +104,7 @@ test('drug interactions: explicit body language forces it; none -> mirror user l
   let handler; let forwarded; let fail = false;
   vm.runInNewContext(registration, {
     app: { post(path, middleware, callback) { handler = callback; } },
-    verifyUser() {}, z, explicitAiLanguage, healthSafetyPrompt, errorBody,
+    verifyUser() {}, z, explicitAiLanguage, healthSafetyPrompt, errorBody, process: { env: {} },
     console: { log() {}, error() {} },
     client: { chat: { completions: { async create(options) {
       if (fail) throw Object.assign(new Error('provider secret detail'), { status: 429 });
