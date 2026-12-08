@@ -17,6 +17,7 @@
     "@auricrx/doctor-core": "file:../../packages/doctor-core",
     "@react-native-async-storage/async-storage": "^2.1.2",
     "expo": "~53.0.27",
+    "expo-asset": "~11.1.7",
     "expo-constants": "~17.1.8",
     "expo-local-authentication": "~16.0.5",
     "expo-localization": "^16.1.6",
