@@ -6,6 +6,7 @@ import uiI18n from "../i18n";
 import { useTranslation as useUILanguage } from "react-i18next";
 import KeyboardForm from '../../components/KeyboardForm';
 import React, { useEffect, useRef, useState } from 'react';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AppState, Text, ScrollView, TouchableOpacity, View, StyleSheet, Alert } from 'react-native';
 import { vip } from '../theme/vip';
 import ConsentChoices from './ConsentChoices';
@@ -25,6 +26,7 @@ function ConsentButton({ title, disabled, onPress, primary = false, destructive 
 
 export default function ConsentHost({ language, user, privacyOpen, onPrivacyClose, onHealthConsentChange }: any) {
   useUILanguage();
+  const insets = useSafeAreaInsets();
   const { region } = useRegion() as any;
   const [visible, setVisible] = useState(false);
   const [choices, setChoices] = useState({ terms: false, privacy: false, health: false, share: false });
@@ -93,10 +95,13 @@ export default function ConsentHost({ language, user, privacyOpen, onPrivacyClos
         await Notifications.cancelAllScheduledNotificationsAsync();
         setError(uiI18n.t("localized.ConsentHost.save.text85"));
       } else { onHealthConsentChange(choices.health && (getRegion() !== 'US' || choices.share)); setVisible(false); onPrivacyClose(); resolvePrompt?.(); setResolvePrompt(null); setRejectPrompt(null); }
-    } catch (e: any) { setError(e.message); }
+    } catch (e: any) {
+      console.warn('ConsentHost load failed:', e?.message || e);
+      setError(uiI18n.t('errors.generic'));
+    }
     finally { setBusy(false); }
   };
-  return <Modal visible={visible} onRequestClose={() => {
+  return <Modal visible={visible} statusBarTranslucent onRequestClose={() => {
     if (document) { setDocument(''); return; }
     setVisible(false);
     onPrivacyClose();
@@ -105,7 +110,7 @@ export default function ConsentHost({ language, user, privacyOpen, onPrivacyClos
     // Cancel required consent without granting access to protected screens.
     if (user && !privacyOpen) void authService.signOut();
   }} animationType="slide">
-    <KeyboardForm><ScrollView keyboardShouldPersistTaps="handled" style={styles.screen} contentContainerStyle={styles.content}>
+    <KeyboardForm><ScrollView keyboardShouldPersistTaps="handled" style={styles.screen} contentContainerStyle={[styles.content, { paddingTop: Math.max(insets.top, 0) + 16, paddingBottom: Math.max(insets.bottom, 0) + vip.spacing.xl }]}>
       <View style={styles.card}>
       <Text accessibilityRole="header" style={styles.title}>{uiI18n.t("localized.ConsentHost.text93")}</Text>
       {document ? <><Text style={styles.document}>{document}</Text><ConsentButton title={uiI18n.t("localized.ConsentHost.text94")} onPress={() => setDocument('')} /></> : <>
@@ -123,7 +128,10 @@ export default function ConsentHost({ language, user, privacyOpen, onPrivacyClos
           [{ text: uiI18n.t("localized.ConsentHost.item0.text.text106"), style: 'cancel' }, { text: uiI18n.t("localized.ConsentHost.item1.text.text106"), style: 'destructive', onPress: async () => {
             setBusy(true);
             try { await authService.deleteAccount(); setVisible(false); Alert.alert(uiI18n.t("localized.ConsentHost.item1.onPress.text108")); }
-            catch (e: any) { setError(e.message); }
+            catch (e: any) {
+              console.warn('ConsentHost deleteAccount failed:', e?.message || e);
+              setError(uiI18n.t('errors.generic'));
+            }
             finally { setBusy(false); }
           } }]
         )} />}
@@ -140,7 +148,7 @@ export default function ConsentHost({ language, user, privacyOpen, onPrivacyClos
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: vip.colors.navy },
-  content: { flexGrow: 1, padding: vip.spacing.md, paddingTop: 60, paddingBottom: vip.spacing.xl },
+  content: { flexGrow: 1, padding: vip.spacing.md, paddingBottom: vip.spacing.xl },
   card: { width: '100%', maxWidth: 640, alignSelf: 'center', backgroundColor: vip.colors.glass,
     borderColor: vip.colors.line, borderWidth: 1, borderRadius: vip.radius.card, padding: vip.spacing.md },
   title: { color: vip.colors.goldLight, fontSize: 28, fontWeight: '700', marginBottom: vip.spacing.md },
