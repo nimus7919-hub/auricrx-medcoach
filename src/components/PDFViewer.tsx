@@ -14,6 +14,7 @@ import {
 import { WebView } from 'react-native-webview';
 import * as FileSystem from 'expo-file-system';
 import DynamicText from './DynamicText';
+import { buildPdfViewerHtml, PDF_VIEWER_BASE_URL } from './pdfViewerHtml';
 
 interface PDFViewerProps {
   uri: string;
@@ -36,44 +37,40 @@ const PDFViewer: React.FC<PDFViewerProps> = ({ uri, name, onClose, theme }) => {
   const currentTheme = theme || defaultTheme;
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [pdfDataUri, setPdfDataUri] = useState<string | null>(null);
+  const [pdfSource, setPdfSource] = useState<{ base64?: string; url?: string } | null>(null);
 
-  // Convert PDF to data URI for PDF.js
+  // Local PDFs (file:// or Android content://) are read as base64 and decoded inside the page;
+  // remote PDFs are loaded by URL. A content:// URI is copied to the cache first if it can't be read directly.
+  const [reloadKey, setReloadKey] = useState(0);
   useEffect(() => {
+    let cancelled = false;
     const preparePdfForWebView = async () => {
       try {
         setLoading(true);
         setError(null);
-        
-        if (uri.startsWith('file://')) {
-          // Read the PDF file as base64 for PDF.js
-          console.log('Converting PDF to data URI for PDF.js...');
-          const base64 = await FileSystem.readAsStringAsync(uri, {
-            encoding: FileSystem.EncodingType.Base64,
-          });
-          
-          console.log('Base64 length:', base64.length);
-          
-          // Create data URI for PDF.js
-          const dataUri = `data:application/pdf;base64,${base64}`;
-          console.log('Data URI created for PDF.js, length:', dataUri.length);
-          setPdfDataUri(dataUri);
-        } else {
-          // For web URLs, use directly
-          console.log('Using web URL directly:', uri);
-          setPdfDataUri(uri);
+        if (/^https?:\/\//i.test(uri)) {
+          if (!cancelled) setPdfSource({ url: uri });
+          return;
         }
-        
-        setLoading(false);
+        let base64: string;
+        try {
+          base64 = await FileSystem.readAsStringAsync(uri, { encoding: FileSystem.EncodingType.Base64 });
+        } catch (readError) {
+          const cached = `${FileSystem.cacheDirectory}pdf-view-${Date.now()}.pdf`;
+          await FileSystem.copyAsync({ from: uri, to: cached });
+          base64 = await FileSystem.readAsStringAsync(cached, { encoding: FileSystem.EncodingType.Base64 });
+          FileSystem.deleteAsync(cached, { idempotent: true }).catch(() => {});
+        }
+        if (!base64) throw new Error('EMPTY_PDF');
+        if (!cancelled) setPdfSource({ base64 });
       } catch (err) {
-        console.error('Failed to prepare PDF for WebView:', err);
-        setError(uiI18n.t("ui.failedToLoadPdfPleaseTryAgain"));
-        setLoading(false);
+        console.error('Failed to prepare PDF for WebView');
+        if (!cancelled) { setError(uiI18n.t("ui.failedToLoadPdfPleaseTryAgain")); setLoading(false); }
       }
     };
-
     preparePdfForWebView();
-  }, [uri]);
+    return () => { cancelled = true; };
+  }, [uri, reloadKey]);
 
   const dynamicStyles = StyleSheet.create({
     container: {
@@ -176,409 +173,16 @@ const PDFViewer: React.FC<PDFViewerProps> = ({ uri, name, onClose, theme }) => {
   const handleRetry = () => {
     setError(null);
     setLoading(true);
+    setPdfSource(null);
+    setReloadKey(key => key + 1);
   };
 
-  // Check if this is an ID document PDF by filename
-  const isIDDocumentPDF = (filename: string) => {
-    const lowerName = filename.toLowerCase();
-    return lowerName.includes('id') || 
-           lowerName.includes('combined') || 
-           lowerName.includes('document') ||
-           lowerName.includes('single_id') ||
-           lowerName.includes('combined_id');
-  };
-
-  // Create HTML content for PDF viewer using PDF.js
-  const createPdfViewerHtml = (pdfUri: string) => {
-    // Check if this is an ID document PDF that should show formatted view
-    const shouldShowFormattedView = isIDDocumentPDF(name);
-    
-    if (shouldShowFormattedView) {
-      // Create formatted view that matches the exported PDF
-      return createFormattedIDDocumentView(pdfUri);
-    } else {
-      // Use standard PDF.js viewer for other documents
-      return createStandardPdfViewer(pdfUri);
-    }
-  };
-
-  // Create formatted view for ID documents that matches the exported PDF styling
-  const createFormattedIDDocumentView = (pdfUri: string) => {
-    return `
-      <!DOCTYPE html>
-      <html>
-      <head>
-        <meta charset="utf-8">
-        <meta name="viewport" content="width=device-width, initial-scale=1.0">
-        <title>AuricRX ID Document Viewer</title>
-        <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
-        <style>
-          * {
-            margin: 0;
-            padding: 0;
-            box-sizing: border-box;
-          }
-          body {
-            background: #f8f9fa;
-            font-family: Arial, sans-serif;
-            overflow-x: hidden;
-          }
-          .container {
-            max-width: 800px;
-            margin: 0 auto;
-            padding: 20px;
-            background: white;
-            min-height: 100vh;
-          }
-          .header {
-            text-align: center;
-            margin-bottom: 30px;
-            border-bottom: 2px solid #C5860A;
-            padding-bottom: 20px;
-          }
-          .logo {
-            max-width: 200px;
-            max-height: 80px;
-            margin-bottom: 15px;
-          }
-          .title {
-            font-size: 24px;
-            font-weight: bold;
-            color: #333;
-            margin-bottom: 10px;
-          }
-          .subtitle {
-            font-size: 16px;
-            color: #666;
-            margin-bottom: 20px;
-          }
-          .id-container {
-            margin: 30px 0;
-            text-align: center;
-          }
-          .id-section {
-            margin: 30px 0;
-            page-break-inside: avoid;
-          }
-          .id-label {
-            font-weight: bold;
-            margin-bottom: 15px;
-            font-size: 18px;
-            color: #333;
-            background: #f8f9fa;
-            padding: 10px;
-            border-radius: 8px;
-            border-left: 4px solid #C5860A;
-          }
-          .id-images-container {
-            display: flex;
-            justify-content: space-between;
-            gap: 20px;
-            margin-top: 20px;
-          }
-          .id-image-wrapper {
-            flex: 1;
-            text-align: center;
-          }
-          .id-side-label {
-            font-weight: bold;
-            margin-bottom: 10px;
-            font-size: 16px;
-            color: #333;
-            background: #f8f9fa;
-            padding: 8px;
-            border-radius: 6px;
-            border-left: 3px solid #C5860A;
-          }
-          .id-image-side {
-            max-width: 100%;
-            height: auto;
-            border-radius: 8px;
-            box-shadow: 0 4px 12px rgba(0,0,0,0.15);
-            border: 2px solid #e9ecef;
-          }
-          .id-image {
-            max-width: 100%;
-            height: auto;
-            margin: 15px 0;
-            border-radius: 8px;
-            box-shadow: 0 4px 12px rgba(0,0,0,0.15);
-            border: 2px solid #e9ecef;
-          }
-          .footer {
-            text-align: center;
-            margin-top: 40px;
-            padding-top: 20px;
-            border-top: 2px solid #C5860A;
-            font-size: 12px;
-            color: #666;
-          }
-          .loading {
-            text-align: center;
-            padding: 40px;
-            color: #666;
-          }
-          .error {
-            color: #ff6b6b;
-            text-align: center;
-            padding: 20px;
-          }
-          @media (max-width: 768px) {
-            .id-images-container {
-              flex-direction: column;
-              gap: 10px;
-            }
-            .container {
-              padding: 10px;
-            }
-          }
-        </styl${uiI18n.t("ui.loadingIDDocument")}   <body>
-        <div class="container">
-          <div id="pdf-content">
-            <div class="loading">Loading ID Document...</div>
-          </div>
-        </div>
-        
-        <script>
-          console.log('Formatted ID Document Viewer loaded');
-          console.log('PDF URI:', '${pdfUri}');
-          
-          // Configure PDF.js
-          pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
-          
-          // Load PDF and extract images to recreate the formatted view
-          const loadingTask = pdfjsLib.getDocument({
-            url: '${pdfUri}',
-            verbosity: 1
-          });
-          
-          loadingTask.promise.then(function(pdf) {
-            console.log('ID Document PDF loaded successfully, pages:', pdf.numPages);
-            
-            const container = document.getElementById('pdf-content');
-            container.innerHTML = '';
-            
-            // Extract images from PDF pages and create formatted view
-            extractImagesAndCreateFormattedView(pdf, container);
-            
-          }).catch(function(error) {
-            console.error('PDF loading error:', error);
-            console.error('Failed to load ID Document:', error);
-            document.getElementById('pdf-content').innerHTML = '<div class="error">Something went wrong. Please try again.</div>';
-          });
-          
-          async function extractImagesAndCreateFormattedView(pdf, container) {
-            try {
-              let extractedImages = [];
-              
-              // Extract images from all pages
-              for (let pageNum = 1; pageNum <= pdf.numPages; pageNum++) {
-                const page = await pdf.getPage(pageNum);
-                const viewport = page.getViewport({scale: 2.0});
-                
-                // Create canvas to render page
-                const canvas = document.createElement('canvas');
-                const context = canvas.getContext('2d');
-                canvas.height = viewport.height;
-                canvas.width = viewport.width;
-                
-                await page.render({
-                  canvasContext: context,
-                  viewport: viewport
-                }).promise;
-                
-                // Convert canvas to data URL
-                const imageDataUrl = canvas.toDataURL('image/png');
-                extractedImages.push(imageDataUrl);
-                
-                console.log('Extracted image from page', pageNum);
-              }
-              
-              // Create formatted HTML based on number of images
-              let formattedHtml = '';
-              
-              if (extractedImages.length === 1) {
-                // Single ID document - clean view without extra labels
-                formattedHtml = \`
-                  <div class="id-section">
-                    <img src="\${extractedImages[0]}" alt="ID Document" class="id-image">
-                  </div>
-                \`;
-              } else if (extractedImages.length === 2) {
-                // Dual ID document - clean side-by-side view
-                formattedHtml = \`
-                  <div class="id-images-container">
-                    <div class="id-image-wrapper">
-                      <img src="\${extractedImages[0]}" alt="Front ID" class="id-image-side">
-                    </div>
-                    <div class="id-image-wrapper">
-                      <img src="\${extractedImages[1]}" alt="Back ID" class="id-image-side">
-                    </div>
-                  </div>
-                \`;
-              } else {
-                // Multiple pages - clean list view
-                formattedHtml = '<div class="id-section">';
-                extractedImages.forEach((img, index) => {
-                  formattedHtml += \`
-                    <img src="\${img}" alt="Page \${index + 1}" class="id-image">
-                  \`;
-                });
-                formattedHtml += '</div>';
-              }
-              
-              container.innerHTML = formattedHtml;
-              console.log('Formatted view created successfully');
-              
-            } catch (error) {
-              console.error('Error creating formatted view:', error);
-              console.error('Failed to create formatted view:', error);
-              container.innerHTML = '<div class="error">Something went wrong. Please try again.</div>';
-            }
-          }
-        </script>
-      </body>
-      </html>
-    `;
-  };
-
-  // Create standard PDF.js viewer for non-ID documents
-  const createStandardPdfViewer = (pdfUri: string) => {
-    return `
-      <!DOCTYPE html>
-      <html>
-      <head>
-        <meta charset="utf-8">
-        <meta name="viewport" content="width=device-width, initial-scale=1.0">
-        <title>PDF Viewer</title>
-        <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
-        <style>
-          * {
-            margin: 0;
-            padding: 0;
-            box-sizing: border-box;
-          }
-          body {
-            background: #1a1a1a;
-            overflow: hidden;
-            font-family: Arial, sans-serif;
-          }
-          #pdf-container {
-            width: 100vw;
-            height: 100vh;
-            display: flex;
-            flex-direction: column;
-          }
-          .header {
-            background: #2a2a2a;
-            color: white;
-            padding: 10px;
-            text-align: center;
-            font-size: 14px;
-            flex-shrink: 0;
-          }
-          #pdf-viewer {
-            flex: 1;
-            background: white;
-            overflow: auto;
-            display: flex;
-            justify-content: center;
-            align-items: flex-start;
-            padding: 20px;
-          }
-          .error {
-            color: #ff6b6b;
-            text-align: center;
-            padding: 20px;
-            background: #1a1a1a;
-            height: 100vh;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            flex-direction: column;
-          }
-          .loading {
-            color: white;
-            text-align: center;
-            padding: 20px;
-            background: #1a1a1a;
-            height: 100vh;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            flex-direction: column;
-          }
-          canvas {
-            max-width: 100%;
-            height: auto;
-            box-shadow: 0 4px 8px rgba(0,0,0,0.3);
-            margin: 10px;
-          }
-        </style>
-      </head>
-      <body>
-        <div id="pdf-container">
-          <div class="header">PDF Viewer - ${name}</div>
-          <div id="pdf-viewer">
-            <div class="loading${uiI18n.t("ui.loadingPdf")}..</div>
-          </div>
-        </div>
-        <script>
-          console.log('Standard PDF Viewer HTML loaded');
-          console.log('PDF URI:', '${pdfUri}');
-          
-          // Configure PDF.js
-          pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
-          
-          // Load PDF with better error handling
-          const loadingTask = pdfjsLib.getDocument({
-            url: '${pdfUri}',
-            verbosity: 1 // Enable debug logging
-          });
-          
-          loadingTask.promise.then(function(pdf) {
-            console.log('PDF loaded successfully, pages:', pdf.numPages);
-            
-            const container = document.getElementById('pdf-viewer');
-            container.innerHTML = '';
-            
-            // Render all pages
-            for (let pageNum = 1; pageNum <= pdf.numPages; pageNum++) {
-              pdf.getPage(pageNum).then(function(page) {
-                console.log('Rendering page', pageNum);
-                const scale = 1.5;
-                const viewport = page.getViewport({scale: scale});
-                
-                const canvas = document.createElement('canvas');
-                const context = canvas.getContext('2d');
-                canvas.height = viewport.height;
-                canvas.width = viewport.width;
-                
-                const renderContext = {
-                  canvasContext: context,
-                  viewport: viewport
-                };
-                
-                page.render(renderContext).promise.then(function() {
-                  console.log('Page ' + pageNum + ' rendered successfully');
-                }).catch(function(renderError) {
-                  console.error('Page ' + pageNum + ' render error:', renderError);
-                });
-                
-                container.appendChild(canvas);
-              }).catch(function(pageError) {
-                console.error('Page ' + pageNum + ' load error:', pageError);
-              });
-            }
-          }).catch(function(error) {
-            console.error('PDF loading error:', error);
-            console.error('Error details:', error.message, error.stack);
-            document.getElementById('pdf-viewer').innerHTML = '<div class="error">Something went wrong. Please try again.</div>';
-          });
-        </script>
-      </body>
-      </html>
-    `;
+  const handleMessage = (event: any) => {
+    try {
+      const message = JSON.parse(event?.nativeEvent?.data || '{}');
+      if (message.type === 'rendered') { setLoading(false); setError(null); }
+      if (message.type === 'error') { setError(uiI18n.t("ui.failedToLoadPdfPleaseTryAgain")); setLoading(false); }
+    } catch { /* ignore non-JSON messages */ }
   };
 
   return (
@@ -622,9 +226,10 @@ const PDFViewer: React.FC<PDFViewerProps> = ({ uri, name, onClose, theme }) => {
               <DynamicText type="card" style={dynamicStyles.retryButtonText}>{uiI18n.t("common.sanpablo.retry")}</DynamicText>
             </TouchableOpacity>
           </View>
-        ) : pdfDataUri ? (
+        ) : pdfSource ? (
           <WebView
-            source={{ html: createPdfViewerHtml(pdfDataUri) }}
+            testID="pdf-viewer-webview"
+            source={{ html: buildPdfViewerHtml({ ...pdfSource, loadingText: uiI18n.t("ui.loadingPdf") }), baseUrl: PDF_VIEWER_BASE_URL }}
             style={dynamicStyles.pdf}
             onLoadStart={handleLoadStart}
             onLoadEnd={handleLoadEnd}
@@ -638,9 +243,7 @@ const PDFViewer: React.FC<PDFViewerProps> = ({ uri, name, onClose, theme }) => {
             mediaPlaybackRequiresUserAction={false}
             originWhitelist={['*']}
             mixedContentMode="compatibility"
-            onMessage={(event) => {
-              console.log('WebView message:', event.nativeEvent.data);
-            }}
+            onMessage={handleMessage}
           />
         ) : (
           <View style={dynamicStyles.loadingContainer}>

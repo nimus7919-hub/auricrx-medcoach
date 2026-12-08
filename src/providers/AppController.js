@@ -1711,42 +1711,8 @@ export default function App() {
       },
     });
   };
-  const [supplements, setSupplements] = useState([
-    {
-      id: '1',
-      name: 'Vitamin D3',
-      brand: 'Nature Made',
-      dosage: '1000 IU',
-      status: 'taking',
-      times: ['08:00'],
-      startDate: '2024-01-15',
-      endDate: '',
-      notes: '',
-      dosesLeft: '0',
-      quantity: '0',
-      quantityUnit: uiI18n.t("medications.quantityUnits.tablet"),
-      remainingQuantity: '0',
-      refillSoon: false,
-      lastRefill: null
-    },
-    {
-      id: '2',
-      name: 'Omega-3',
-      brand: 'Nordic Naturals',
-      dosage: '1000mg',
-      status: 'taking',
-      times: ['12:00'],
-      startDate: '2024-01-10',
-      endDate: '',
-      notes: '',
-      dosesLeft: '0',
-      quantity: '0',
-      quantityUnit: uiI18n.t("medications.quantityUnits.tablet"),
-      remainingQuantity: '0',
-      refillSoon: false,
-      lastRefill: null
-    }
-  ]);
+  // New accounts start with no supplements (the old hard-coded Vitamin D3 / Omega-3 demo entries were removed).
+  const [supplements, setSupplements] = useState([]);
   // prescriptions gallery
   const [rxPhotos, setRxPhotos] = useState([]);
   // voice notes
@@ -2305,7 +2271,12 @@ async function sendAi(reminders, rxPhotos, meds, supplements, herbs, theme, fast
   // Reconcile restored/cloud-synced reminders, edits, deletions and consent re-acceptance.
   useEffect(() => {
     if (USING_EXPO_GO || !remindersLoaded || !user || !healthConsentReady) return;
-    const sync = () => Promise.all([reconcileReminderNotifications(reminders), reconcileSmart(meds, reminders)]).catch(error => console.warn('[Reminders] reconcile failed', error));
+    // Reminders and the optional smart features (location, weather) reconcile independently, so a
+    // missing background-location permission can never stop medication reminders from being scheduled.
+    const sync = () => Promise.all([
+      reconcileReminderNotifications(reminders).catch(error => console.warn('[Reminders] reconcile failed', error?.code || error?.message)),
+      reconcileSmart(meds, reminders).catch(error => console.warn('[Smart] reconcile skipped', error?.code || 'error')),
+    ]);
     sync();
     const subscription = AppState.addEventListener('change', state => { if (state === 'active') sync(); });
     return () => subscription.remove();

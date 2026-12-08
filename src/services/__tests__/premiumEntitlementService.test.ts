@@ -131,17 +131,24 @@ describe('PremiumEntitlementService', () => {
       expect(result.error).not.toMatch(/Device already used|status code|Invalid token/i);
     });
 
-    it('should gracefully degrade if backend check fails', async () => {
+    it('fails closed when the backend check fails (no local trial)', async () => {
       (AsyncStorage.getItem as jest.Mock).mockResolvedValue(null);
       global.fetch = jest.fn().mockRejectedValue(new Error('Network error'));
 
       const result = await service.startPremiumTrial('test-user-123');
 
-      expect(result.success).toBe(true);
-      expect(AsyncStorage.setItem).toHaveBeenCalledWith(
-        'premium:trial:start',
-        expect.any(String)
-      );
+      expect(result.success).toBe(false);
+      expect(AsyncStorage.setItem).not.toHaveBeenCalledWith('premium:trial:start', expect.any(String));
+    });
+
+    it('fails closed when the eligibility route is missing (404)', async () => {
+      (AsyncStorage.getItem as jest.Mock).mockResolvedValue(null);
+      global.fetch = jest.fn().mockResolvedValue({ ok: false, status: 404, json: async () => ({}) });
+
+      const result = await service.startPremiumTrial('test-user-123');
+
+      expect(result.success).toBe(false);
+      expect(AsyncStorage.setItem).not.toHaveBeenCalledWith('premium:trial:start', expect.any(String));
     });
   });
 });

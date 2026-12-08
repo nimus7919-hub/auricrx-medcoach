@@ -5,7 +5,9 @@ import { Linking, NativeModules, Platform } from 'react-native';
 import privacyMX from '../../modules/health-connect/privacy.json';
 // Language follows the app language; region only chooses the region-specific copy (MX consent vs US wellness notice).
 const hc = (group, key) => uiI18n.t(`healthConnect.${getRegion() === 'US' ? group + 'US' : group}.${key}`);
-const privacy = { ...privacyMX, get title() { return hc('privacy', 'title'); }, get body() { return hc('privacy', 'body'); }, get checkbox() { return hc('privacy', 'checkbox'); }, get disclaimer() { return hc('privacy', 'disclaimer'); } };
+// No object spread here: Babel's spread helper reads the getters once at load and freezes the text in
+// whatever language was active then. A plain literal keeps them live so the text follows the app language.
+const privacy = { version: privacyMX.version, get title() { return hc('privacy', 'title'); }, get body() { return hc('privacy', 'body'); }, get checkbox() { return hc('privacy', 'checkbox'); }, get disclaimer() { return hc('privacy', 'disclaimer'); } };
 
 // LOCAL ONLY: never send Health Connect data or consent to our server, OpenAI,
 // analytics, crash logs, or the Alfred/Mimi/Pawlmer chat context.

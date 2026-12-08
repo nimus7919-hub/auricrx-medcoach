@@ -498,20 +498,28 @@ const Reminders = ({
             setEditingReminderId(null);
           }}
         >
-          {/* Backdrop */}
-          <KeyboardForm><TouchableOpacity 
-            style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.4)', justifyContent: 'center', alignItems: 'center', paddingTop: insets.top + 16, paddingBottom: insets.bottom + 16 }} 
-            activeOpacity={1}
-            onPress={() => {
-              if (!inputFocused && showAdd) {
-                setShowAdd(false);
-                setInputFocused(false);
-                setEditingReminderId(null);
-              }
-            }}
+          {/* The backdrop is a sibling of the card (not its parent), so it never competes with the form's
+              ScrollView for touches. The card is height-bounded and Save sits in a fixed footer, so it stays
+              visible at any screen density and above the keyboard (KeyboardForm / adjustResize). */}
+          <KeyboardForm><View
+            style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.4)', justifyContent: 'center', alignItems: 'center', paddingTop: insets.top + 16, paddingBottom: insets.bottom + 16 }}
           >
+            <TouchableOpacity
+              testID="reminder-modal-backdrop"
+              style={StyleSheet.absoluteFill}
+              activeOpacity={1}
+              accessible={false}
+              onPress={() => {
+                if (!inputFocused && showAdd) {
+                  setShowAdd(false);
+                  setInputFocused(false);
+                  setEditingReminderId(null);
+                }
+              }}
+            />
             {/* Modal Content */}
             <View
+              testID="reminder-modal-card"
               style={{
                 backgroundColor: vip.colors.navy, 
                 borderColor: getCardBorderColor(), 
@@ -522,9 +530,9 @@ const Reminders = ({
                 minHeight: 0, 
                 padding: 16,
                 borderRadius: 18,
-                borderWidth: 1
+                borderWidth: 1,
+                overflow: 'hidden'
               }}
-              onStartShouldSetResponder={() => true}
             >
                 <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', backgroundColor: vip.colors.navy, padding: 12, paddingBottom: 20, flexShrink: 0 }}>
                   <DynamicText type="card" style={{ flex: 1, marginRight: 12, color: vip.colors.gold, fontSize: 18, fontFamily: 'Inter_800ExtraBold' }}>
@@ -540,8 +548,9 @@ const Reminders = ({
                 </View>
 
               <ScrollView
-                style={{ flexShrink: 1, minHeight: 0 }}
-                contentContainerStyle={{ padding: 12, paddingBottom: 32 }}
+                testID="reminder-form-scroll"
+                style={{ flexGrow: 0, flexShrink: 1, minHeight: 0 }}
+                contentContainerStyle={{ padding: 12, paddingBottom: 16 }}
                 keyboardShouldPersistTaps="handled"
                 keyboardDismissMode="on-drag"
                 showsVerticalScrollIndicator
@@ -1311,6 +1320,9 @@ const Reminders = ({
                 }}>
                   <DynamicText type="card" style={{ color: vip.colors.gold, fontSize: 14, fontFamily: 'Inter_600SemiBold', textAlign: 'center' }}>{uiI18n.t("localized.Reminders.Reminders.text1256")}</DynamicText>
                 </TouchableOpacity>
+              </ScrollView>
+              {/* Fixed footer: Save is always visible, outside the scrolling area. */}
+              <View testID="reminder-form-footer" style={{ paddingHorizontal: 12, paddingTop: 8, flexShrink: 0 }}>
                 {/* Save Button */}
                 <PremiumButton
                   style={{
@@ -1386,9 +1398,9 @@ const Reminders = ({
                     {editingReminderId ? (S.updateReminder || uiI18n.t("reminders.updateReminder")) : (S.addReminder || uiI18n.t("reminders.addReminder"))}
                   </DynamicText>
                 </PremiumButton>
-              </ScrollView>
+              </View>
             </View>
-          </TouchableOpacity></KeyboardForm>
+          </View></KeyboardForm>
         </Modal>
 
         {/* Date Picker */}
