@@ -23,6 +23,20 @@ export function updateSmart(patch) {
   queue = job.catch(() => {}); return job;
 }
 export const nativeCapabilities = () => ({ location: !!Location, tasks: !!Tasks, fetch: !!Fetch });
+// Geofencing calls reject with ERR_LOCATION_BACKGROUND_UNAUTHORIZED when background location is not
+// granted. Location is optional: these helpers never throw, so reminders never depend on it.
+async function backgroundLocationGranted() {
+  if (!Location) return false;
+  try { return !!(await Location.getBackgroundPermissionsAsync()).granted; } catch { return false; }
+}
+export async function geofencingStarted() {
+  if (!Location || !Tasks) return false;
+  if (!await backgroundLocationGranted()) return false;
+  try { return !!(await Location.hasStartedGeofencingAsync(GEO)); } catch { return false; }
+}
+async function stopGeofencing() {
+  try { if (await geofencingStarted()) await Location.stopGeofencingAsync(GEO); } catch { /* already stopped or not permitted */ }
+}
 export function linkedReminders(med, reminders) { return reminders.filter(r => String(r.medicationId) === String(med.id) || String(r.id) === String(med.reminderId) || (r.type === 'medication' && (r.medicationName || r.name) === med.name)); }
 export function occurrences(reminder, count = 64, now = new Date()) {
   try { return validOccurrences(reminder,count,now); } catch { return []; }
@@ -118,11 +132,11 @@ export async function backgroundPermission() {
   if (!(await Location.requestBackgroundPermissionsAsync()).granted) throw userError('smartNotif.errors.backgroundDenied');
 }
 export async function syncGeofences(state) {
-  if (getRegion() === 'US') { if (Location && await Location.hasStartedGeofencingAsync(GEO)) await Location.stopGeofencingAsync(GEO); return; }
+  if (getRegion() === 'US') { await stopGeofencing(); return; }
   if (!Location || !Tasks || !await Tasks.isAvailableAsync()) return;
   const places = state.location ? state.places.filter(p => p.enabled !== false) : [];
-  if (!places.length) { if (await Location.hasStartedGeofencingAsync(GEO)) await Location.stopGeofencingAsync(GEO); return; }
-  if (!(await Location.getBackgroundPermissionsAsync()).granted) return;
+  if (!places.length) { await stopGeofencing(); return; }
+  if (!await backgroundLocationGranted()) return;
   await Location.startGeofencingAsync(GEO, places.map(p => ({ identifier: p.id, latitude: p.latitude, longitude: p.longitude, radius: p.radius, notifyOnEnter: true, notifyOnExit: true })));
 }
 export async function checkWeather(background = false) {
@@ -173,7 +187,8 @@ async function reconcileSmartNow(meds, reminders) {
   if (Notifications) for (const n of await Notifications.getAllScheduledNotificationsAsync()) {
     if ((!s.weather && n.identifier.startsWith('smart-weather:')) || (!s.location && n.identifier.startsWith('smart-place:')) || (n.identifier.startsWith('smart-place:') && !s.places.some(p => n.identifier === 'smart-place:'+p.id)) || (n.identifier.startsWith('smart-weather:') && !s.alerts.some(a => n.identifier.startsWith('smart-weather:'+a.id+':')))) await Notifications.cancelScheduledNotificationAsync(n.identifier);
   }
-  await syncGeofences(s);
+  // Optional location features must never break reminders.
+  await syncGeofences(s).catch(error => console.warn('[Smart location] skipped', error?.code || 'error'));
   if (Tasks && Fetch && await Tasks.isAvailableAsync()) {
     if (getRegion() !== 'US' && s.weather && s.alerts.length) await Fetch.registerTaskAsync(WEATHER, { minimumInterval: 3600, stopOnTerminate: false, startOnBoot: true });
     else if (await Tasks.isTaskRegisteredAsync(WEATHER)) await Fetch.unregisterTaskAsync(WEATHER);
@@ -183,7 +198,7 @@ async function reconcileSmartNow(meds, reminders) {
 export async function smartStatus() {
   const s = await readSmart(); const permission = Notifications && (await Notifications.getPermissionsAsync()).granted;
   const pending = permission ? await Notifications.getAllScheduledNotificationsAsync() : [];
-  const geo = !!(Location && Tasks && await Tasks.isAvailableAsync() && await Location.hasStartedGeofencingAsync(GEO) && (await Location.getBackgroundPermissionsAsync()).granted);
+  const geo = !!(Location && Tasks && await Tasks.isAvailableAsync() && await geofencingStarted());
   const weather = !!(s.weather && s.alerts.length && s.weatherCoords && Fetch && Tasks && await Tasks.isAvailableAsync() && await Fetch.getStatusAsync() === Fetch.BackgroundFetchStatus.Available && await Tasks.isTaskRegisteredAsync(WEATHER));
   const timing = !!s.timing && s.reminders.some(r => r.enabled !== false);
   return { permission: !!permission, geo, weather, timing, active: timing || !!permission && (pending.some(n => n.identifier.startsWith('smart-refill:')) || (s.location && geo) || weather || (s.context && pending.some(n => n.content.data?.owner === 'auricrx-reminders-v2')) || suggestions(s,s.reminders).length > 0) };
@@ -208,7 +223,7 @@ if (Tasks) {
 
 // Stop previously registered MX tasks when US is selected, before any US health use.
 export async function disableUSLocationTasks() {
-  if (Location && await Location.hasStartedGeofencingAsync(GEO)) await Location.stopGeofencingAsync(GEO);
+  await stopGeofencing();
   if (Tasks && Fetch && await Tasks.isTaskRegisteredAsync(WEATHER)) await Fetch.unregisterTaskAsync(WEATHER);
   if (Notifications) for (const item of await Notifications.getAllScheduledNotificationsAsync()) {
     if (item.identifier.startsWith('smart-place:') || item.identifier.startsWith('smart-weather:')) await Notifications.cancelScheduledNotificationAsync(item.identifier);

@@ -1,4 +1,8 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as FileSystem from 'expo-file-system';
+
+/** Same index file MedicalDocumentsScreen (Documents) writes. Only metadata is read here. */
+export const MEDICAL_DOCUMENTS_INDEX = 'medical_documents.json';
 
 export interface Document {
   id: string;
@@ -67,6 +71,40 @@ class LabDocumentService {
       console.error('Error loading documents:', error);
       return [];
     }
+  }
+
+  /**
+   * Lab-category documents saved in Documents (Documents > Lab Results), mapped for the Lab Organizer list.
+   * Read-only: titles and dates only; the files themselves stay in Documents.
+   */
+  async getMedicalLabDocuments(): Promise<Document[]> {
+    try {
+      const dir = FileSystem.documentDirectory;
+      if (!dir) return [];
+      const raw = await FileSystem.readAsStringAsync(`${dir}${MEDICAL_DOCUMENTS_INDEX}`);
+      const list = JSON.parse(raw);
+      if (!Array.isArray(list)) return [];
+      return list
+        .filter((d: any) => d && d.category === 'lab_results' && d.id)
+        .map((d: any) => ({
+          id: `medical:${d.id}`,
+          title: String(d.name || ''),
+          type: 'lab' as const,
+          date: d.createdAt || d.updatedAt || new Date(0).toISOString(),
+          uri: '',
+          createdAt: d.createdAt || '',
+        }));
+    } catch {
+      return []; // No Documents index yet.
+    }
+  }
+
+  /** Lab Organizer "Documents" tab: organizer entries plus Lab Results saved in Documents, newest first. */
+  async getOrganizerDocuments(): Promise<Document[]> {
+    const [own, fromDocuments] = await Promise.all([this.getDocuments(), this.getMedicalLabDocuments()]);
+    const seen = new Set(own.map(d => d.id));
+    return [...own, ...fromDocuments.filter(d => !seen.has(d.id))]
+      .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
   }
 
   async addDocument(doc: Omit<Document, 'id' | 'createdAt'>): Promise<Document> {

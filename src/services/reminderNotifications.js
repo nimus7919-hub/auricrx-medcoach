@@ -1,4 +1,4 @@
-import { readSmart, quietDate, contextualBody, occurrences } from './smartNotificationEngine';
+import { readSmart, updateSmart, quietDate, contextualBody, occurrences } from './smartNotificationEngine';
 import uiI18n from "../i18n";
 import * as Notifications from 'expo-notifications';
 import { Platform } from 'react-native';
@@ -9,6 +9,20 @@ import { normalizeReminderDates, parseReminderDate, nextReminderOccurrence } fro
 // A new ID avoids inheriting the old immutable, low-importance Android channel.
 export const REMINDER_CHANNEL = 'medication-reminders-v2';
 const OWNER = 'auricrx-reminders-v2';
+// Background task that re-registers reminder alarms after a device reboot (startOnBoot) and
+// periodically, without opening the app and without any location permission.
+export const REMINDER_REHYDRATE_TASK = 'auricrx-reminder-rehydrate';
+let Tasks = null, Fetch = null;
+try {
+  const { requireOptionalNativeModule } = require('expo-modules-core');
+  if (requireOptionalNativeModule('ExpoTaskManager')) Tasks = require('expo-task-manager');
+  if (requireOptionalNativeModule('ExpoBackgroundFetch')) Fetch = require('expo-background-fetch');
+} catch (_) { /* Older binaries: reminders still reconcile when the app is opened. */ }
+// Android drops AlarmManager alarms on reboot while expo-notifications still lists the requests as
+// scheduled, so a fingerprint match is not proof that an alarm exists. The first reconcile of every
+// process (cold start after a reboot, or the headless boot task) re-registers every reminder.
+let rehydratedThisProcess = false;
+export const __resetReminderRehydrationForTests = () => { rehydratedThisProcess = false; };
 let queue = Promise.resolve();
 const permissionListeners = new Set();
 export const subscribeReminderPermission = (listener) => {
@@ -83,7 +97,7 @@ function triggersFor(reminder) {
   }
   return triggers;
 }
-async function upsert(reminder, existing) {
+async function upsert(reminder, existing, force = false) {
   const state = await readSmart();
   const body = contextualBody(reminder, state);
   // A bounded queue can express quiet hours, unlike repeating native triggers.
@@ -91,7 +105,7 @@ async function upsert(reminder, existing) {
   // The language is part of the fingerprint so a language change reschedules existing reminders (title/body).
   const fingerprint = JSON.stringify({ name: body, lng: uiI18n.language, triggers });
   const previous = existing.filter(n => n.content.data?.owner === OWNER && n.content.data?.reminderId === String(reminder.id));
-  if (previous.length === triggers.length && previous.every(n => n.content.data?.fingerprint === fingerprint)) return previous.map(n => n.identifier);
+  if (!force && previous.length === triggers.length && previous.every(n => n.content.data?.fingerprint === fingerprint)) return previous.map(n => n.identifier);
   const ids = [];
   try {
     for (const [index, trigger] of triggers.entries()) {
@@ -101,7 +115,7 @@ async function upsert(reminder, existing) {
           data: { owner: OWNER, reminderId: String(reminder.id), fingerprint } }, trigger,
       });
       ids.push(id);
-      console.info('[Reminders] scheduled', { id, trigger, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone });
+      console.info('[Reminders] scheduled', { id, type: trigger.type });
     }
     for (const old of previous) if (!ids.includes(old.identifier)) await Notifications.cancelScheduledNotificationAsync(old.identifier);
     return ids;
@@ -113,18 +127,58 @@ export function saveReminderNotification(reminder) {
     return upsert(reminder, await Notifications.getAllScheduledNotificationsAsync());
   });
 }
-export function reconcileReminderNotifications(reminders) {
+export function reconcileReminderNotifications(reminders, { force = false } = {}) {
   return serialized(async () => {
     if (!await ensureReminderPermission(false)) return;
+    const forceAll = force || !rehydratedThisProcess;
     const existing = await Notifications.getAllScheduledNotificationsAsync();
-    for (const reminder of reminders) await upsert(reminder, existing);
-    const wanted = new Set(reminders.map(r => String(r.id)));
+    const list = Array.isArray(reminders) ? reminders : [];
+    // One bad reminder must not stop the others from being scheduled.
+    let failures = 0;
+    for (const reminder of list) {
+      try { await upsert(reminder, existing, forceAll); } catch { failures += 1; }
+    }
+    const wanted = new Set(list.map(r => String(r.id)));
     for (const n of existing) {
       if (n.content.data?.owner === OWNER && !wanted.has(n.content.data?.reminderId)) {
         await Notifications.cancelScheduledNotificationAsync(n.identifier);
       }
     }
+    if (forceAll) rehydratedThisProcess = true;
+    if (failures) console.warn('[Reminders] some reminders could not be scheduled', { count: failures });
+    // Keep a copy for the headless boot task (no reminder text is sent anywhere).
+    await updateSmart({ reminders: list }).catch(() => {});
+    await syncReminderRehydrateTask(list.some(r => r.enabled !== false)).catch(() => {});
   });
+}
+
+/** Re-registers all stored reminders; used by the boot/background task. */
+export async function rehydrateStoredReminders() {
+  const state = await readSmart();
+  await reconcileReminderNotifications(state.reminders || [], { force: true });
+  return (state.reminders || []).length;
+}
+
+async function syncReminderRehydrateTask(hasActiveReminders) {
+  if (!Tasks || !Fetch || !await Tasks.isAvailableAsync()) return;
+  const registered = await Tasks.isTaskRegisteredAsync(REMINDER_REHYDRATE_TASK);
+  if (hasActiveReminders && !registered) {
+    await Fetch.registerTaskAsync(REMINDER_REHYDRATE_TASK, { minimumInterval: 15 * 60, stopOnTerminate: false, startOnBoot: true });
+  } else if (!hasActiveReminders && registered) {
+    await Fetch.unregisterTaskAsync(REMINDER_REHYDRATE_TASK);
+  }
+}
+
+// Task definitions must run in module scope so the headless boot run can find them.
+if (Tasks && Fetch) {
+  try {
+    Tasks.defineTask(REMINDER_REHYDRATE_TASK, async () => {
+      try {
+        const count = await rehydrateStoredReminders();
+        return count ? Fetch.BackgroundFetchResult.NewData : Fetch.BackgroundFetchResult.NoData;
+      } catch { return Fetch.BackgroundFetchResult.Failed; }
+    });
+  } catch (_) { /* Native task runtime unavailable. */ }
 }
 export async function testReminderNotification() {
   if (!await ensureReminderPermission(false)) return null;

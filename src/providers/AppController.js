@@ -73,6 +73,15 @@ import {
 } from "@expo-google-fonts/inter";
 import { USING_EXPO_GO } from "../utils/appStartup";
 import { BACKEND_URL, API_BASE_URL, PALETTES, STORAGE } from "../utils/appConstants";
+import {
+  SUPPLEMENTS_STORAGE_KEY,
+  SUPPLEMENT_TOMBSTONES_KEY,
+  parseStoredSupplements,
+  parseSupplementTombstones,
+  removedSupplementKeys,
+  mergeSupplements,
+  supplementToServerPayload,
+} from "../services/supplementsStorage";
 import { styles } from "../screens/appStyles";
 import createCard from "../screens/Card";
 import createAnimatedFloatingButton from "../screens/AnimatedFloatingButton";
@@ -1680,6 +1689,9 @@ export default function App() {
   clearRemindersStateRef.current = () => {
     setReminders([], { skipTombstone: true });
     setMeds([]);
+    supplementTombstonesRef.current = [];
+    AsyncStorage.removeItem(SUPPLEMENT_TOMBSTONES_KEY).catch(() => {});
+    setSupplements([], { skipTombstone: true });
   };
 
   promptSessionExpiredRef.current = async () => {
@@ -1711,42 +1723,35 @@ export default function App() {
       },
     });
   };
-  const [supplements, setSupplements] = useState([
-    {
-      id: '1',
-      name: 'Vitamin D3',
-      brand: 'Nature Made',
-      dosage: '1000 IU',
-      status: 'taking',
-      times: ['08:00'],
-      startDate: '2024-01-15',
-      endDate: '',
-      notes: '',
-      dosesLeft: '0',
-      quantity: '0',
-      quantityUnit: uiI18n.t("medications.quantityUnits.tablet"),
-      remainingQuantity: '0',
-      refillSoon: false,
-      lastRefill: null
-    },
-    {
-      id: '2',
-      name: 'Omega-3',
-      brand: 'Nordic Naturals',
-      dosage: '1000mg',
-      status: 'taking',
-      times: ['12:00'],
-      startDate: '2024-01-10',
-      endDate: '',
-      notes: '',
-      dosesLeft: '0',
-      quantity: '0',
-      quantityUnit: uiI18n.t("medications.quantityUnits.tablet"),
-      remainingQuantity: '0',
-      refillSoon: false,
-      lastRefill: null
-    }
-  ]);
+  // New accounts start with no supplements (the old hard-coded Vitamin D3 / Omega-3 demo entries were removed).
+  const [supplements, setSupplementsState] = useState([]);
+  const [supplementsLoaded, setSupplementsLoaded] = useState(false);
+  const supplementsRef = useRef([]);
+  const supplementsLoadedRef = useRef(false);
+  const supplementTombstonesRef = useRef([]);
+  supplementsRef.current = supplements;
+  // Wrap supplement updates so deletes are remembered (tombstones) and a later
+  // server pull cannot bring a deleted supplement back.
+  const setSupplements = (updater, options = {}) => {
+    const skipTombstone = !!options.skipTombstone;
+    setSupplementsState((prev) => {
+      const next = typeof updater === 'function' ? updater(prev) : updater;
+      const nextList = Array.isArray(next) ? next : [];
+      if (!skipTombstone) {
+        const removed = removedSupplementKeys(prev, nextList);
+        if (removed.length) {
+          supplementTombstonesRef.current = Array.from(
+            new Set([...(supplementTombstonesRef.current || []), ...removed])
+          );
+          AsyncStorage.setItem(
+            SUPPLEMENT_TOMBSTONES_KEY,
+            JSON.stringify(supplementTombstonesRef.current)
+          ).catch(() => {});
+        }
+      }
+      return nextList;
+    });
+  };
   // prescriptions gallery
   const [rxPhotos, setRxPhotos] = useState([]);
   // voice notes
@@ -2239,6 +2244,21 @@ async function sendAi(reminders, rxPhotos, meds, supplements, herbs, theme, fast
           AsyncStorage.getItem(STORAGE.selectedAIDoctor),
         ]);
 
+        try {
+          const [storedSupps, storedSuppTombs] = await Promise.all([
+            AsyncStorage.getItem(SUPPLEMENTS_STORAGE_KEY),
+            AsyncStorage.getItem(SUPPLEMENT_TOMBSTONES_KEY),
+          ]);
+          supplementTombstonesRef.current = parseSupplementTombstones(storedSuppTombs);
+          const restoredSupps = parseStoredSupplements(storedSupps);
+          if (restoredSupps.length) setSupplements(restoredSupps, { skipTombstone: true });
+        } catch {
+          // ignore corrupt supplement storage on boot
+        } finally {
+          supplementsLoadedRef.current = true;
+          setSupplementsLoaded(true);
+        }
+
         if (L) {
           console.log('🔍 App - Loading language from storage:', L);
           setLang(L);
@@ -2305,7 +2325,12 @@ async function sendAi(reminders, rxPhotos, meds, supplements, herbs, theme, fast
   // Reconcile restored/cloud-synced reminders, edits, deletions and consent re-acceptance.
   useEffect(() => {
     if (USING_EXPO_GO || !remindersLoaded || !user || !healthConsentReady) return;
-    const sync = () => Promise.all([reconcileReminderNotifications(reminders), reconcileSmart(meds, reminders)]).catch(error => console.warn('[Reminders] reconcile failed', error));
+    // Reminders and the optional smart features (location, weather) reconcile independently, so a
+    // missing background-location permission can never stop medication reminders from being scheduled.
+    const sync = () => Promise.all([
+      reconcileReminderNotifications(reminders).catch(error => console.warn('[Reminders] reconcile failed', error?.code || error?.message)),
+      reconcileSmart(meds, reminders).catch(error => console.warn('[Smart] reconcile skipped', error?.code || 'error')),
+    ]);
     sync();
     const subscription = AppState.addEventListener('change', state => { if (state === 'active') sync(); });
     return () => subscription.remove();
@@ -2328,6 +2353,7 @@ async function sendAi(reminders, rxPhotos, meds, supplements, herbs, theme, fast
   useEffect(() => { AsyncStorage.setItem(STORAGE.rxPhotos, JSON.stringify(rxPhotos)); }, [rxPhotos]);
   useEffect(() => { AsyncStorage.setItem(STORAGE.voiceNotes, JSON.stringify(voiceNotes)); }, [voiceNotes]);
   useEffect(() => { if (medsLoaded) AsyncStorage.setItem(STORAGE.meds, JSON.stringify(meds)); }, [meds, medsLoaded]);
+  useEffect(() => { if (supplementsLoaded) AsyncStorage.setItem(SUPPLEMENTS_STORAGE_KEY, JSON.stringify(supplements)).catch(() => {}); }, [supplements, supplementsLoaded]);
   useEffect(() => { AsyncStorage.setItem(STORAGE.selectedAIDoctor, selectedAIDoctor); }, [selectedAIDoctor]);
 
   // Allow pushing [] after the user deletes the last reminder (not during initial hydrate).
@@ -2617,6 +2643,51 @@ async function sendAi(reminders, rxPhotos, meds, supplements, herbs, theme, fast
               console.error('❌ Error fetching medications from database:', medsError);
             }
             
+            // Supplements: local storage is the source of truth; merge in anything the server
+            // has that this device lacks (reinstall), push local-only adds, retry deletes.
+            try {
+              for (let i = 0; i < 25 && !supplementsLoadedRef.current; i += 1) {
+                await new Promise((resolve) => setTimeout(resolve, 200));
+              }
+              const suppResponse = await authenticatedFetch(`${API_BASE}/api/supplements?userId=${user.uid}`);
+              if (suppResponse.ok) {
+                const suppResult = await suppResponse.json();
+                if (suppResult?.ok && Array.isArray(suppResult.supplements)) {
+                  const { merged, toDeleteOnServer, unsynced, remainingTombstones } = mergeSupplements(
+                    supplementsRef.current,
+                    suppResult.supplements,
+                    supplementTombstonesRef.current
+                  );
+                  setSupplements(merged, { skipTombstone: true });
+                  supplementTombstonesRef.current = remainingTombstones;
+                  AsyncStorage.setItem(SUPPLEMENT_TOMBSTONES_KEY, JSON.stringify(remainingTombstones)).catch(() => {});
+                  for (const dbId of toDeleteOnServer) {
+                    authenticatedFetch(`${API_BASE}/api/supplements?userId=${user.uid}&supplementId=${dbId}`, { method: 'DELETE' }).catch(() => {});
+                  }
+                  for (const item of unsynced) {
+                    try {
+                      const postResponse = await authenticatedFetch(`${API_BASE}/api/supplements`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(supplementToServerPayload(user.uid, item)),
+                      });
+                      const postResult = await postResponse.json();
+                      if (postResult?.ok && postResult.supplement?.id != null) {
+                        setSupplements(
+                          (prev) => prev.map((s) => (s.id === item.id ? { ...s, dbId: postResult.supplement.id } : s)),
+                          { skipTombstone: true }
+                        );
+                      }
+                    } catch (pushError) {
+                      console.warn('⚠️ Supplement push failed (kept locally):', pushError?.message || pushError);
+                    }
+                  }
+                }
+              }
+            } catch (suppError) {
+              console.warn('⚠️ Supplement sync skipped:', suppError?.message || suppError);
+            }
+
             // Merge reminders - restore from Neon after logout/reinstall; never leave local empty when cloud has data.
             // Tombstones prevent offline-deleted items from being resurrected by pull.
             if (cloudData.reminders != null) {

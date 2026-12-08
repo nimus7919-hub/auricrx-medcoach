@@ -9,6 +9,7 @@ import { vip } from '../theme/vip';
 import { gold as GOLD } from '../theme/colors';
 import React, { useState, useMemo } from "react";
 import { View, Text, StyleSheet, TextInput, TouchableOpacity, ScrollView, SafeAreaView, Alert, Platform, KeyboardAvoidingView, FlatList, ActivityIndicator } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LinearGradient } from "expo-linear-gradient";
 import authService from '../services/authService';
 import GoogleAuthButton, { googleAuthText } from '../components/GoogleAuthButton';
@@ -27,6 +28,9 @@ interface SignUpFormProps {
 }
 
 export default function SignUpForm({ onGoogleSuccess, onSignUp, onClose, onLanguageChange, selectedLanguage = 'es' }: SignUpFormProps) {
+  // RN's SafeAreaView only pads on iOS; on Android (edge-to-edge) the language button sat under the status bar.
+  const insets = useSafeAreaInsets();
+  const safeTop = Platform.OS === 'android' ? insets.top : 0;
   useUILanguage();
   const [formData, setFormData] = useState({
     firstName: "",
@@ -573,8 +577,8 @@ export default function SignUpForm({ onGoogleSuccess, onSignUp, onClose, onLangu
           </View>
         </Modal>
         <ScrollView style={styles.scrollView} contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
-          <View style={styles.topRow}>
-            <TouchableOpacity accessibilityRole="button" accessibilityLabel={languageLabels[currentLanguage] || uiI18n.t("settings.language")} style={styles.languageSelector} onPress={() => setShowLanguageDropdown(true)}>
+          <View style={[styles.topRow, { paddingTop: 18 + safeTop }]}>
+            <TouchableOpacity accessibilityRole="button" accessibilityLabel={languageLabels[currentLanguage] || uiI18n.t("settings.language")} style={styles.languageSelector} hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }} testID="auth-language-selector" onPress={() => setShowLanguageDropdown(true)}>
               <Feather name="globe" color={vip.colors.gold} size={19}/><Text style={styles.languageSelectorText}>{currentLanguage.toUpperCase()}</Text><Feather name="chevron-down" size={15} color={vip.colors.gold}/>
             </TouchableOpacity>
           </View>
@@ -947,7 +951,7 @@ const languageLabels: Record<string, string> = { get es() { return uiI18n.t("loc
 const accountCopy: Record<string, [string, string]> = { get en() { return uiI18n.t("localized.SignUpForm.accountCopy", { lng: 'en', returnObjects: true }) as any; }, get es() { return uiI18n.t("localized.SignUpForm.accountCopy", { lng: 'es', returnObjects: true }) as any; }, get pt() { return uiI18n.t("localized.SignUpForm.accountCopy", { lng: 'pt', returnObjects: true }) as any; }, get fr() { return uiI18n.t("localized.SignUpForm.accountCopy", { lng: 'fr', returnObjects: true }) as any; }, get de() { return uiI18n.t("localized.SignUpForm.accountCopy", { lng: 'de', returnObjects: true }) as any; }, get zh() { return uiI18n.t("localized.SignUpForm.accountCopy", { lng: 'zh', returnObjects: true }) as any; } };
 const styles = StyleSheet.create({
   topRow: {width: '100%', alignItems: 'flex-end', paddingTop: 18},
-  languageSelector: {flexDirection: 'row', alignItems: 'center', gap: 12, borderWidth: 0.7, borderColor: vip.colors.gold, borderRadius: 15, paddingHorizontal: 13, minHeight: 38, backgroundColor: 'rgba(15,25,37,0.75)'},
+  languageSelector: {flexDirection: 'row', alignItems: 'center', gap: 12, borderWidth: 0.7, borderColor: vip.colors.gold, borderRadius: 15, paddingHorizontal: 13, minHeight: 48, minWidth: 96, backgroundColor: 'rgba(15,25,37,0.75)'},
   languageSelectorText: {color: vip.colors.white, fontSize: 17},
   languageOverlay: {flex: 1, backgroundColor: 'rgba(0,0,0,0.7)', justifyContent: 'center', padding: 28},
   languageDropdown: {backgroundColor: vip.colors.navy, borderColor: vip.colors.gold, borderWidth: 1, borderRadius: 20, padding: 12},

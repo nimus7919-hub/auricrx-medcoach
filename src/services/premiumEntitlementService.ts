@@ -178,28 +178,11 @@ class PremiumEntitlementService {
 
       return { success: true };
     } catch (error: any) {
-      console.error('Error starting trial:', error);
-      
-      // Graceful degradation: Network failures should not block legitimate users
-      // Start trial locally and log for backend sync
-      const trialStartDate = new Date();
-      await AsyncStorage.setItem(STORAGE_KEYS.PREMIUM_TRIAL_START, trialStartDate.toISOString());
-      
-      // F10: Schedule renewal reminder even in degraded mode
-      const renewalDate = new Date(trialStartDate);
-      renewalDate.setDate(renewalDate.getDate() + PREMIUM_TRIAL_DAYS);
-      
-      const reminderService = RenewalReminderService.getInstance();
-      await reminderService.scheduleRenewalReminder(
-        renewalDate,
-        true,
-        'MXN $79.00',
-        'Google Play'
-      ).catch(err => console.error('Failed to schedule reminder:', err));
-      console.warn('Trial started locally due to network error - will sync with backend later');
-      
+      // Fail closed: never grant a trial locally when the server check cannot run.
+      console.warn('Trial not started: server check failed', error?.name || 'Error');
       return {
-        success: true,
+        success: false,
+        error: uiI18n.t('errors.generic'),
       };
     }
   }
@@ -234,11 +217,10 @@ class PremiumEntitlementService {
       }
 
       const result = await response.json();
-      return result;
+      return { eligible: result?.eligible === true, reason: result?.reason };
     } catch (error) {
-      console.error('Backend trial eligibility check failed:', error);
-      // Graceful degradation: Network error - assume eligible but log
-      return { eligible: true, reason: 'Backend check unavailable' };
+      // Fail closed: if the server check is unavailable (no route, network error) the user is not eligible.
+      return { eligible: false, reason: 'Backend check unavailable' };
     }
   }
 

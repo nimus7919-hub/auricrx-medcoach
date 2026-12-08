@@ -42,7 +42,7 @@ export default function LabDocumentOrganizerScreen({ onClose, openFindLab }: { o
   }, []);
 
   const loadData = async () => {
-    const docs = await labService.getDocuments();
+    const docs = await labService.getOrganizerDocuments();
     const values = await labService.getLabValues();
     const qs = await labService.getDoctorQuestions();
     const members = await familyService.getMembers();

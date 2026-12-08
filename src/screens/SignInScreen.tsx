@@ -11,6 +11,7 @@ import useTranslation from '../hooks/useTranslation';
 import { gold as GOLD } from '../theme/colors';
 import React, { useEffect, useState } from 'react';
 import { View, Text, StyleSheet, TextInput, TouchableOpacity, Platform, SafeAreaView, Alert, ScrollView, KeyboardAvoidingView, ActivityIndicator } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 // Expo:
 import { LinearGradient } from "expo-linear-gradient";
@@ -26,6 +27,9 @@ import { loadPrivacyText, loadTermsText } from '../services/legalService';
 
 
 export default function SignInScreen({ navigation, onAuthSuccess, onClose, onLanguageChange, resetToSignIn, onResubscribe }: any) {
+  // RN's SafeAreaView only pads on iOS; on Android (edge-to-edge) the language button sat under the status bar.
+  const insets = useSafeAreaInsets();
+  const safeTop = Platform.OS === 'android' ? insets.top : 0;
   useUILanguage();
   const [email, setEmail] = useState("");
   const [pw, setPw] = useState("");
@@ -225,7 +229,7 @@ export default function SignInScreen({ navigation, onAuthSuccess, onClose, onLan
           </View>
         </Modal>
         <ScrollView contentContainerStyle={styles.scrollContent} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
-          <View style={styles.topRow}><TouchableOpacity accessibilityRole="button" accessibilityLabel={copy.language} style={styles.languageSelector} onPress={() => setShowLanguageDropdown(true)}>
+          <View style={[styles.topRow, { paddingTop: 18 + safeTop }]}><TouchableOpacity accessibilityRole="button" accessibilityLabel={copy.language} style={styles.languageSelector} hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }} testID="auth-language-selector" onPress={() => setShowLanguageDropdown(true)}>
             <Feather name="globe" color={vip.colors.gold} size={19}/><Text style={styles.languageSelectorText}>{selectedLanguage.toUpperCase()}</Text><Feather name="chevron-down" size={15} color={vip.colors.gold}/>
           </TouchableOpacity></View>
           <View style={styles.header}><View style={styles.wordmark}><AuricWordmark/></View><Text style={styles.subtitle}>RX MEDCOACH</Text><Text style={styles.tagline}>{copy.tagline}</Text></View>
@@ -237,7 +241,7 @@ export default function SignInScreen({ navigation, onAuthSuccess, onClose, onLan
             <View style={styles.field}><Feather name="mail" color={vip.colors.gold} size={27}/><View style={styles.fieldBody}><Text style={styles.label}>{copy.email}</Text><TextInput accessibilityLabel={copy.email} value={email} onChangeText={setEmail} keyboardType="email-address" autoCapitalize="none" autoComplete="email" style={styles.input}/></View></View>
             <View style={styles.field}><Feather name="lock" color={vip.colors.gold} size={28}/><View style={styles.fieldBody}><Text style={styles.label}>{t.password}</Text><TextInput accessibilityLabel={t.password} value={pw} onChangeText={setPw} secureTextEntry={!showPassword} autoCapitalize="none" autoComplete="current-password" style={styles.input}/></View></View>
             <View style={{flexDirection:'row',justifyContent:'space-between',marginBottom:8}}>
-              <TouchableOpacity accessibilityRole="checkbox" accessibilityState={{checked:staySignedIn}} onPress={() => setStaySignedIn(!staySignedIn)} style={{minHeight:28,justifyContent:'center'}}><Text style={{color:vip.colors.gold,fontSize:11}}>{staySignedIn ? '?' : '?'} {t.staySignedIn}</Text></TouchableOpacity>
+              <TouchableOpacity accessibilityRole="checkbox" accessibilityState={{checked:staySignedIn}} onPress={() => setStaySignedIn(!staySignedIn)} style={{minHeight:28,justifyContent:'center'}}><Text style={{color:vip.colors.gold,fontSize:11}}>{staySignedIn ? '\u2611' : '\u2610'} {t.staySignedIn}</Text></TouchableOpacity>
               <TouchableOpacity accessibilityLabel={t.password} accessibilityState={{selected:showPassword}} onPressIn={() => setShowPassword(true)} onPressOut={() => setShowPassword(false)} style={{minWidth:32,minHeight:28,alignItems:'center',justifyContent:'center'}}><Feather name={showPassword ? 'eye-off' : 'eye'} size={16} color={vip.colors.gold}/></TouchableOpacity>
             </View>
             <TouchableOpacity accessibilityRole="button" disabled={loading || googleLoading} onPress={onSignIn} activeOpacity={0.85} style={[styles.goldButton, (loading || googleLoading) && {opacity: 0.6}]}><LinearGradient colors={['#F7D798', '#C18B3D', '#ECC77E', '#AD752B']} start={{x:0,y:0}} end={{x:1,y:1}} style={styles.goldContent}><LinearGradient pointerEvents="none" colors={['rgba(255,255,255,0.35)', 'rgba(255,255,255,0)']} style={styles.buttonGloss}/><Text style={styles.goldText}>{loading ? copy.loading : copy.signIn}</Text></LinearGradient></TouchableOpacity>
@@ -257,7 +261,7 @@ const styles = StyleSheet.create({
   safe:{flex:1,backgroundColor:vip.colors.navy}, container:{flex:1},
   scrollContent:{flexGrow:1,alignItems:'center',paddingHorizontal:vip.spacing.lg,paddingBottom:20},
   topRow:{width:'100%',alignItems:'flex-end',paddingTop:18},
-  languageSelector:{flexDirection:'row',alignItems:'center',gap:12,borderWidth:0.7,borderColor:vip.colors.gold,borderRadius:15,paddingHorizontal:13,minHeight:38,backgroundColor:'rgba(15,25,37,0.75)'},
+  languageSelector:{flexDirection:'row',alignItems:'center',gap:12,borderWidth:0.7,borderColor:vip.colors.gold,borderRadius:15,paddingHorizontal:13,minHeight:48,minWidth:96,backgroundColor:'rgba(15,25,37,0.75)'},
   languageSelectorText:{color:vip.colors.white,fontSize:17},
   header:{width:'100%',maxWidth:320,alignItems:'center',marginTop:62,marginBottom:40},
   wordmark:{width:'100%',aspectRatio:440/128}, subtitle:{color:vip.colors.white,fontSize:20,letterSpacing:6,marginTop:7},
