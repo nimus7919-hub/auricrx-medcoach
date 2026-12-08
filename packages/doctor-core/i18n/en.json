@@ -353,7 +353,8 @@
         "book_visit": "Book a visit",
         "seen": "Seen",
         "text_reply": "Send text reply"
-      }
+      },
+      "inboxLoadFailed": "Could not load your inbox. Please try again."
     }
   }
 }

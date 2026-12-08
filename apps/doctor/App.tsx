@@ -176,6 +176,7 @@ export default function App() {
     windowsToEditorText(DEFAULT_OFFICE_HOURS)
   );
   const [inbox, setInbox] = useState<DoctorPatientMessage[]>([]);
+  const [inboxError, setInboxError] = useState<string | null>(null);
   const [intakes, setIntakes] = useState<IntakeSession[]>([]);
   const [selectedIntake, setSelectedIntake] = useState<IntakeSession | null>(null);
   const [intakeReturnScreen, setIntakeReturnScreen] = useState<Screen>('inbox');
@@ -562,12 +563,17 @@ export default function App() {
     }
     setBusy(true);
     setScreen('inbox');
+    setInboxError(null);
     try {
       const [messages] = await Promise.all([
         service.listNeedsActionInbox(),
         loadIntakes(),
       ]);
       setInbox(messages);
+    } catch (e) {
+      // Show a localized message instead of an unhandled rejection; never show the raw error.
+      setInbox([]);
+      setInboxError(localizeError(e, t, 'doctorMode.messaging.inboxLoadFailed'));
     } finally {
       setBusy(false);
     }
@@ -1236,7 +1242,10 @@ export default function App() {
           )}
           <Field label={t('doctorMode.messaging.optionalReply')} value={replyText} onChangeText={setReplyText} />
           {busy && <ActivityIndicator color={colors.accent} />}
-          {!busy && inbox.length === 0 && intakes.length === 0 && <Text style={styles.sub}>{t('doctorMode.messaging.emptyInbox')}</Text>}
+          {!busy && !!inboxError && <Text style={styles.warn}>{inboxError}</Text>}
+          {!busy && !inboxError && inbox.length === 0 && intakes.length === 0 && (
+            <Text style={styles.sub}>{t('doctorMode.messaging.emptyInbox')}</Text>
+          )}
           {isPreVisitIntakeEnabled() &&
             intakes.map((intake) => (
               <TouchableOpacity

@@ -483,6 +483,23 @@ service cloud.firestore {
       allow delete: if isSelf(patientId);
     }
 
+    // Documents a patient chooses to share with a linked doctor (Phase 2 sharing).
+    // Path: patientSharedDocuments/{patientId}/files/{fileId} (the doctor app's digest reads it).
+    // - The patient (owner) can create, read, update, delete their own shared-document records.
+    // - A linked doctor can read only: active pair link + MFA + active plan + verified credential
+    //   (hasActiveLink, same as bitacora / patientSharedMeds). There is no "documents" consent
+    //   category in the consent map today, so no consent flag is checked; add one here if it ships.
+    // - Doctors can never write. Nobody can list the top-level collection.
+    match /patientSharedDocuments/{patientId} {
+      allow read, write: if false;
+
+      match /files/{fileId} {
+        allow read: if isSelf(patientId) || hasActiveLink(patientId);
+        allow create, update: if isSelf(patientId);
+        allow delete: if isSelf(patientId);
+      }
+    }
+
     match /doctorAlertLimits/{limitId} {
       allow read: if signedIn()
         && doctorHasSecondFactor()
