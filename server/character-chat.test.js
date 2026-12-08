@@ -96,7 +96,11 @@ test('the provider prompt is built in the resolved language', async () => {
     await handler(req, res);
   };
   await run({ body: { message: 'Tell me about sleep', language: 'zh' }, headers: { 'accept-language': 'en' } });
-  assert.equal(prompt, characterPrompt('alfred', 'zh'));
+  assert.equal(prompt, characterPrompt('alfred', 'zh', { forced: true }));
+  // App in English, user types in Spanish: the answer must follow the app language.
+  await run({ body: { message: 'Como puedo organizar mis recordatorios?', language: 'en' } });
+  assert.equal(prompt, characterPrompt('alfred', 'en', { forced: true }));
+  assert.match(prompt, /Write your entire answer in English, even if the user writes in another language/);
   await run({ body: { message: 'Hola, cuéntame sobre el sueño' }, headers: { 'accept-language': 'en' } });
   assert.equal(prompt, characterPrompt('alfred', 'es'));
   await run({ body: { message: 'Tell me about sleep' }, headers: { 'accept-language': 'es' } });

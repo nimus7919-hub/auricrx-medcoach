@@ -915,19 +915,20 @@ app.post('/ask', async (req, res) => {
 
     const { message, userData, character } = parsed.data;
     // body language -> userData.language -> old message-based guess (older clients send neither)
-    const language = explicitAiLanguage(parsed.data.language, req.body?.userData?.language) || guessMessageLanguage(message);
+    const explicitLanguage = explicitAiLanguage(parsed.data.language, req.body?.userData?.language);
+    const language = explicitLanguage || guessMessageLanguage(message);
     const urgency = detectCharacterUrgency(message);
     if (urgency.emergency) {
       return res.json({ ok: true, reply: appendCharacterSafety('', message, language) });
     }
     // Never classify or interpret the user's own readings / results; answer deterministically without the model.
     if (readingGuard.isReadingInterpretationRequest(message)) {
-      return res.json({ ok: true, reply: readingGuard.readingRefusal(explicitAiLanguage(parsed.data.language, req.body?.userData?.language) || readingGuard.guessLanguage(message)) });
+      return res.json({ ok: true, reply: readingGuard.readingRefusal(explicitLanguage || readingGuard.guessLanguage(message)) });
     }
     const messages = [
       {
         role: 'system',
-        content: characterPrompt(character, language)
+        content: characterPrompt(character, language, { forced: !!explicitLanguage })
       },
       { role: 'user', content: message }
     ];
@@ -992,7 +993,7 @@ app.post('/ask', async (req, res) => {
       }
 
       // Final answer (content is never logged)
-      const text = readingGuard.enforceNoReadingInterpretation(message, msg.content?.trim() || '', explicitAiLanguage(parsed.data.language, req.body?.userData?.language) || readingGuard.guessLanguage(message));
+      const text = readingGuard.enforceNoReadingInterpretation(message, msg.content?.trim() || '', explicitLanguage || readingGuard.guessLanguage(message));
       res.json({ ok: true, reply: appendCharacterSafety(text, message, language) });
       return;
     }
