@@ -82,6 +82,7 @@ const HEALTH_SAFETY_PROMPT = "You are a general health-information assistant, no
 
 require('./compliance')(app, require('./neon').neonClient, () => stripe);
 const inactiveCleanup = require('./inactive-account-cleanup');
+const revenueCatWebhook = require('./revenuecat-webhook');
 
 // --- Your routes here ---
 
@@ -3166,6 +3167,25 @@ app.post('/api/stripe/webhook', express.raw({ type: 'application/json' }), async
 });
 
 /**
+ * Shared RevenueCat webhook endpoint (patient + doctor apps).
+ * Verifies Authorization header against REVENUECAT_WEBHOOK_AUTH.
+ */
+app.post('/api/revenuecat/webhook', async (req, res) => {
+  try {
+    const result = await revenueCatWebhook.processRevenueCatWebhook({
+      body: req.body,
+      authHeader: req.headers['authorization'],
+      env: process.env,
+      sql: neonClient,
+    });
+    return res.status(result.status).json(result.body);
+  } catch (error) {
+    console.error('[revenuecat-webhook] unexpected error', { code: error?.code || error?.name || 'error' });
+    return res.status(500).json({ ok: false, error: 'webhook_processing_failed' });
+  }
+});
+
+/**
  * Scheduled job to delete user data after grace period expires
  * This should be called daily via cron or scheduled task
  * POST /api/admin/cleanup-expired-accounts
@@ -3681,6 +3701,7 @@ startPurgeScheduler(previsitMounted.service);
   try {
     const sql = require('./neon').neonClient;
     await inactiveCleanup.ensureSchema(sql);
+    await revenueCatWebhook.ensureSchema(sql);
     const admin = require('./firebase-admin');
     const { getDoctorFirestore } = require('./doctor-firestore');
     inactiveCleanup.startInactiveAccountCleanupScheduler({

@@ -168,3 +168,28 @@ test('old expired-account cleanup endpoint no longer deletes', () => {
   assert.equal(/DELETE FROM/.test(block), false);
   assert.match(block, /expired_account_cleanup_disabled/);
 });
+
+test('exclusions: active RevenueCat subscribers (period end or billing-issue grace) are never warned or deleted', () => {
+  const rcActive = freeProfile({
+    plan: 'pro',
+    current_period_end: new Date(NOW + 10 * DAY_MS).toISOString(),
+    revenuecat_entitlement_id: 'premium',
+    last_active_at: daysAgo(200),
+  });
+  assert.deepEqual(
+    decideAccountAction({ profile: rcActive, authUser: normalAuth, isDoctor: false }, { now: NOW, baselineAt: BASELINE }),
+    { action: 'skip', reason: 'active_paid_subscription' }
+  );
+
+  const rcBillingGrace = freeProfile({
+    plan: 'pro',
+    current_period_end: daysAgo(1),
+    revenuecat_entitlement_id: 'premium',
+    revenuecat_billing_issue_at: daysAgo(1),
+    last_active_at: daysAgo(200),
+  });
+  assert.deepEqual(
+    decideAccountAction({ profile: rcBillingGrace, authUser: normalAuth, isDoctor: false }, { now: NOW, baselineAt: BASELINE }),
+    { action: 'skip', reason: 'active_paid_subscription' }
+  );
+});

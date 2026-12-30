@@ -47,7 +47,12 @@ function isProtectedEmail(email) {
 function hasActivePaidSubscription(profile, now) {
   if (profile.plan !== 'pro') return false;
   const end = toTime(profile.current_period_end);
-  return end !== null && end > now;
+  if (end !== null && end > now) return true;
+  // RevenueCat store subscriber in billing retry / grace period (waiting on RENEWAL or EXPIRATION).
+  if (toTime(profile.revenuecat_billing_issue_at) !== null) return true;
+  // Non-expiring / lifetime store entitlement synced from RevenueCat.
+  if (end === null && profile.revenuecat_entitlement_id) return true;
+  return false;
 }
 
 function hasActiveTrial(profile, now) {
@@ -147,7 +152,7 @@ async function runInactiveAccountCleanup(deps) {
     console.warn('[inactive-cleanup] no baseline recorded; skipping pass');
     return { ...summary, skippedRun: 'no_baseline' };
   }
-  const profiles = await sql`SELECT user_id, email, language, plan, trial_end, current_period_end, last_active_at, inactivity_warned_at FROM user_profiles`;
+  const profiles = await sql`SELECT user_id, email, language, plan, trial_end, current_period_end, last_active_at, inactivity_warned_at, revenuecat_entitlement_id, revenuecat_billing_issue_at FROM user_profiles`;
   for (const profile of profiles) {
     summary.checked++;
     try {
@@ -184,7 +189,7 @@ async function runInactiveAccountCleanup(deps) {
 
       if (decision.action === 'delete') {
         // Re-check right before deleting so a login in the meantime protects the account.
-        const fresh = await sql`SELECT user_id, email, language, plan, trial_end, current_period_end, last_active_at, inactivity_warned_at FROM user_profiles WHERE user_id = ${profile.user_id}`;
+        const fresh = await sql`SELECT user_id, email, language, plan, trial_end, current_period_end, last_active_at, inactivity_warned_at, revenuecat_entitlement_id, revenuecat_billing_issue_at FROM user_profiles WHERE user_id = ${profile.user_id}`;
         if (!fresh[0]) { summary.skipped++; continue; }
         const again = decideAccountAction({ profile: fresh[0], authUser, isDoctor: doctor }, { now, baselineAt });
         if (again.action !== 'delete' || !fresh[0].inactivity_warned_at) { summary.skipped++; continue; }
