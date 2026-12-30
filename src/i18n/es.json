@@ -2335,7 +2335,7 @@
   },
   "subscriptionExpired": {
     "title": "Suscripción Expirada",
-    "message": "30 días después de que termine tu suscripción eliminamos tu cuenta y todos tus datos, salvo lo que la ley nos obligue a conservar (por ejemplo, facturas).",
+    "message": "Cuando termina tu suscripción o tu prueba, tu cuenta pasa a la versión gratuita y conserva tus datos. Las funciones premium se detienen hasta que te suscribas. Las cuentas gratuitas conservan sus datos. Las cuentas sin inicio de sesión durante 4 meses reciben un correo de advertencia y se eliminan si siguen sin iniciar sesión durante 14 días. Puedes eliminar tu cuenta en cualquier momento desde Ajustes. Los datos que la ley nos obliga a conservar (por ejemplo, facturas) se mantienen como antes.",
     "subscribeButton": "Suscribirse Ahora",
     "dismissButton": "Más Tarde"
   },

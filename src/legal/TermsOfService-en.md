@@ -22,7 +22,7 @@ Approved Pro pricing: MXN 79/month or MXN 699/year. Mobile purchases are disable
 You can cancel anytime. App Store or Google Play purchases are refunded under their policies. We'll handle any complaint under the Federal Consumer Protection Law.
 
 ## Retention
-30 days after your subscription ends we delete your account and all your data, except what the law requires us to keep, such as invoices.
+When your subscription or trial ends, your account moves to the free version and keeps your data. Premium features stop until you subscribe. Free accounts keep their data. Accounts with no sign-in for 4 months get an email warning and are deleted if there is still no sign-in within 14 days. You can delete your account at any time from Settings. Data the law requires us to keep (for example, invoices) stays as before.
 
 ## Privacy and rights
 Read the Privacy Notice and Consumer Health Data Privacy Policy from Home or Settings > Privacy. Reading a notice does not substitute for express health-data consent. Withdraw consent or delete your account in Settings > Privacy.
@@ -50,7 +50,7 @@ TODO(OWNER-DECISION): Confirm real legal entity, full address and phone before p
 
 **Choices, withdrawal and rights:** limit use by withdrawing health consent in Settings > Privacy or disabling location/notification permissions. Request access, correction, deletion or opposition at [support@auricrx.com.mx]. Describe the right, affected data and reply contact. We verify identity through your authenticated account; do not email full copies of IDs. We respond within applicable statutory deadlines. Withdrawal blocks health features. Delete your account and data in Settings > Privacy or through the public /account-deletion page. These choices also apply to US consumers.
 
-**Retention:** 30 days after your subscription ends we delete your account and all your data, except what the law requires us to keep, such as invoices.
+**Retention:** When your subscription or trial ends, your account moves to the free version and keeps your data. Premium features stop until you subscribe. Free accounts keep their data. Accounts with no sign-in for 4 months get an email warning and are deleted if there is still no sign-in within 14 days. You can delete your account at any time from Settings. Data the law requires us to keep (for example, invoices) stays as before.
 
 **Security:** access controls and encryption in transit; no system is infallible. Protect your device and credentials.
 

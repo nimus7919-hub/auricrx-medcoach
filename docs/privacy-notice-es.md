@@ -19,7 +19,7 @@ TODO(OWNER-DECISION): Razón social, domicilio completo y teléfono reales pendi
 
 **Opciones, revocación y ARCO:** limita el uso retirando el consentimiento en Ajustes > Privacidad o desactivando permisos de ubicación/notificaciones. Puedes solicitar acceso, rectificación, cancelación u oposición en [soporte@auricrx.com.mx]. Indica el derecho que deseas ejercer, los datos involucrados y un medio de respuesta. Verificaremos tu identidad por la cuenta autenticada; no envíes copias completas de identificaciones por correo. Responderemos conforme a los plazos legales aplicables. Retirar el consentimiento bloquea las funciones de salud; puedes eliminar cuenta y datos en Ajustes > Privacidad o mediante la página pública /account-deletion.
 
-**Retención:** 30 días después de que termine tu suscripción eliminamos tu cuenta y todos tus datos, salvo lo que la ley nos obligue a conservar (por ejemplo, facturas).
+**Retención:** Cuando termina tu suscripción o tu prueba, tu cuenta pasa a la versión gratuita y conserva tus datos. Las funciones premium se detienen hasta que te suscribas. Las cuentas gratuitas conservan sus datos. Las cuentas sin inicio de sesión durante 4 meses reciben un correo de advertencia y se eliminan si siguen sin iniciar sesión durante 14 días. Puedes eliminar tu cuenta en cualquier momento desde Ajustes. Los datos que la ley nos obliga a conservar (por ejemplo, facturas) se mantienen como antes.
 
 **Seguridad:** controles de acceso y cifrado en tránsito; ningún sistema es infalible. Protege tu dispositivo y credenciales.
 

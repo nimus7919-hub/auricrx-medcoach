@@ -33,6 +33,7 @@ import * as Print from "expo-print";
 import * as Sharing from "expo-sharing";
 import authService from "./../services/authService";
 import { getSubscriptionStatus } from "./../services/trialService";
+import { resolvePostLoginDestination } from "./../services/subscriptionAccess";
 import cloudSyncService from "./../services/cloudSyncService";
 import StripeCheckoutModal from "./../components/StripeCheckoutModal";
 import * as Location from "expo-location";
@@ -220,22 +221,16 @@ export default function App() {
           if (status.ok) {
             setSubscriptionStatus(status);
             
-            // Only block access if subscription is EXPIRED (0 days left)
-            // Cancelled subscriptions should still allow access until period ends
-            const daysLeft = status.daysLeft || 0;
-            const isExpired = status.status === 'expired';
-            
+            const isExpired = resolvePostLoginDestination(status).tier === 'free';
+
+            // An expired trial/subscription never blocks sign-in: the user enters the app
+            // in the FREE tier and premium features stay gated. Subscription status never signs anyone out.
             if (isExpired) {
-              // Subscription expired - keep auth screen open so user can resubscribe
-              console.log('⚠️ Subscription expired - keeping auth screen open for resubscribe');
-              setShowResubscribeButton(true); // Show resubscribe button on sign-in screen
-            } else {
-              // Subscription is active (even if cancelled, they still have days left)
-              // Allow access until period ends
-              setShowAuth(false);
-              setRoute('dashboard');
-              setShowResubscribeButton(false);
+              console.log('ℹ️ Subscription expired - continuing in the free tier');
             }
+            setShowAuth(false);
+            setRoute('dashboard');
+            setShowResubscribeButton(false);
           } else {
             // If status check fails, proceed normally
             setShowAuth(false);
@@ -327,6 +322,7 @@ export default function App() {
       setUserData(null);
       setShowAuth(true);
       setShowSubscriptionExpiredModal(false);
+      expiredNoticeShownRef.current = false;
       console.log('👋 User signed out');
     } catch (error) {
       console.error('Sign out error:', error);
@@ -497,12 +493,9 @@ export default function App() {
     setShowCheckout(true);
   };
 
-  const handleSubscriptionExpiredDismiss = async () => {
+  const handleSubscriptionExpiredDismiss = () => {
+    // "Later" only closes the notice. The user stays signed in and keeps using the free tier.
     setShowSubscriptionExpiredModal(false);
-    // Log out user after dismissing modal
-    setTimeout(async () => {
-      await handleSignOut();
-    }, 500);
   };
   
   // 'reminders' | 'pharmacies' | 'labs' | 'prescription' | 'appointments' | 'settings'
@@ -529,6 +522,7 @@ export default function App() {
   // subscription & trial state
   const [subscriptionStatus, setSubscriptionStatus] = useState(null);
   const [showSubscriptionExpiredModal, setShowSubscriptionExpiredModal] = useState(false);
+  const expiredNoticeShownRef = useRef(false);
   const [showCheckout, setShowCheckout] = useState(false);
   
   // fasting profile settings
@@ -2548,10 +2542,15 @@ async function sendAi(reminders, rxPhotos, meds, supplements, herbs, theme, fast
               console.log('✅ Subscription status loaded:', status);
               setSubscriptionStatus(status);
 
-              const isExpired = status.status === 'expired';
+              const isExpired = status.status === 'expired' || status.plan === 'expired';
               if (isExpired && status.plan !== 'pro') {
-                console.log('⚠️ Subscription expired - showing modal');
-                setShowSubscriptionExpiredModal(true);
+                // Expired users stay signed in on the free tier. Show the notice once per app session,
+                // and dismissing it never signs the user out.
+                if (!expiredNoticeShownRef.current) {
+                  expiredNoticeShownRef.current = true;
+                  console.log('ℹ️ Subscription expired - free tier; showing notice once');
+                  setShowSubscriptionExpiredModal(true);
+                }
               }
             } else if (status?.sessionExpired && status?.confirmedAfterRefresh) {
               // Only after refresh+retry confirmed an invalid session — never on one 401/network/500.

@@ -2335,7 +2335,7 @@
   },
   "subscriptionExpired": {
     "title": "Subscription Expired",
-    "message": "30 days after your subscription ends we delete your account and all your data, except what the law requires us to keep, such as invoices.",
+    "message": "When your subscription or trial ends, your account moves to the free version and keeps your data. Premium features stop until you subscribe. Free accounts keep their data. Accounts with no sign-in for 4 months get an email warning and are deleted if there is still no sign-in within 14 days. You can delete your account at any time from Settings. Data the law requires us to keep (for example, invoices) stays as before.",
     "subscribeButton": "Subscribe Now",
     "dismissButton": "Later"
   },
