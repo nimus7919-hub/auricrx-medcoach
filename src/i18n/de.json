@@ -5383,5 +5383,12 @@
     "selected": "Selected region: ",
     "confirm": "Confirm region and continue",
     "saveFailed": "Could not save. Please retry."
+  },
+  "storeUpdate": {
+    "title": "Update verfügbar",
+    "message": "Eine neue Version von AuricRX MedCoach ist im Store verfügbar.",
+    "requiredMessage": "Diese Version von AuricRX MedCoach wird nicht mehr unterstützt. Bitte aktualisiere, um fortzufahren.",
+    "updateButton": "Aktualisieren",
+    "laterButton": "Später"
   }
 }
