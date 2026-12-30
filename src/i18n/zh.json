@@ -5390,5 +5390,12 @@
     "selected": "Selected region: ",
     "confirm": "Confirm region and continue",
     "saveFailed": "Could not save. Please retry."
+  },
+  "storeUpdate": {
+    "title": "有可用更新",
+    "message": "应用商店中有新版本的 AuricRX MedCoach。",
+    "requiredMessage": "此版本的 AuricRX MedCoach 已不再受支持。请更新后继续使用。",
+    "updateButton": "更新",
+    "laterButton": "稍后"
   }
 }

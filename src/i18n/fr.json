@@ -5469,5 +5469,12 @@
     "selected": "Selected region: ",
     "confirm": "Confirm region and continue",
     "saveFailed": "Could not save. Please retry."
+  },
+  "storeUpdate": {
+    "title": "Mise à jour disponible",
+    "message": "Une nouvelle version d'AuricRX MedCoach est disponible dans la boutique.",
+    "requiredMessage": "Cette version d'AuricRX MedCoach n'est plus prise en charge. Veuillez mettre à jour pour continuer.",
+    "updateButton": "Mettre à jour",
+    "laterButton": "Plus tard"
   }
 }

@@ -130,7 +130,8 @@ export default function UpdateNoticeHost() {
           envIosAppStoreId: getIosAppStoreId(),
           updates,
         });
-        if (next) await presentOffer(next, now, { forceBanner: force });
+        // Store (native) updates are shown by the StoreUpdatePopupHost modal instead of this banner.
+        if (next && next.kind === 'ota') await presentOffer(next, now, { forceBanner: force });
       } catch (error) {
         console.warn('[UpdateNotice] check failed', error);
       } finally {
