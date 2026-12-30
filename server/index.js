@@ -778,6 +778,9 @@ app.get('/privacy-notice/:language', (req, res) => {
 
 app.get('/health', (req, res) => res.json({ ok: true }));
 
+// Public store-version info for the patient app update popup (no auth).
+require('./app-version').install(app);
+
 // Define tools for the AI to call
 const tools = [
   {
