@@ -298,6 +298,43 @@
     },
     "compliance": {
       "disclaimer": "AuricRX Médicos es una herramienta para organizar información. No sustituye su criterio clínico."
+    },
+    "subscription": {
+      "open": "Suscripción",
+      "title": "Suscripción",
+      "currentPlan": "Plan actual",
+      "planFree": "Gratuito",
+      "planPaid": "Plan de médico (de pago)",
+      "freeIncludes": "El plan gratuito le permite administrar su perfil y su verificación profesional. Para vincularse con pacientes y consultar la información que comparten se requiere el plan de médico.",
+      "paidIncludes": "Su plan de médico está activo. El acceso a la información de pacientes también requiere una cédula profesional verificada y la verificación en dos pasos.",
+      "pendingActivation": "La tienda reporta una suscripción activa, pero su plan de médico aún no está activo. La activación puede tardar unos minutos.",
+      "paidTitle": "Plan de médico",
+      "paidDescription": "El plan de médico le permite vincularse con sus pacientes y consultar la bitácora, los medicamentos y los documentos que ellos decidan compartir con usted, según su consentimiento.",
+      "subscribe": "Suscribirme",
+      "restore": "Restaurar compras",
+      "manage": "Administrar suscripción",
+      "unavailable": "Las suscripciones no están disponibles en esta versión de la aplicación.",
+      "noOffers": "Por ahora no hay opciones de suscripción disponibles. Intente de nuevo más tarde.",
+      "purchaseDone": "Gracias. Recibimos su compra. Su plan de médico se activará en breve.",
+      "purchaseFailed": "No se pudo completar la compra. Intente de nuevo.",
+      "restoreDone": "Sus compras se restauraron.",
+      "restoreNone": "No se encontró una suscripción activa para esta cuenta de la tienda.",
+      "restoreFailed": "No se pudieron restaurar las compras. Intente de nuevo.",
+      "manageFailed": "No se pudo abrir la administración de la suscripción.",
+      "autoRenew": "El pago se carga a su cuenta de {{store}} al confirmar la compra. La suscripción se renueva automáticamente, a menos que la cancele al menos 24 horas antes de que termine el periodo actual. Puede administrarla o cancelarla en la configuración de su cuenta de {{store}}.",
+      "storeApple": "App Store",
+      "storeGoogle": "Google Play",
+      "privacy": "Aviso de privacidad",
+      "terms": "Términos de uso (EULA)",
+      "period": {
+        "weekly": "por semana",
+        "monthly": "por mes",
+        "twoMonth": "cada 2 meses",
+        "threeMonth": "cada 3 meses",
+        "sixMonth": "cada 6 meses",
+        "annual": "por año",
+        "lifetime": "pago único"
+      }
     }
   },
   "admin": {

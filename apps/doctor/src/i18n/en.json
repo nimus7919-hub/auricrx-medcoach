@@ -298,6 +298,43 @@
     },
     "compliance": {
       "disclaimer": "AuricRX for Doctors is a tool for organizing information. It does not replace your clinical judgment."
+    },
+    "subscription": {
+      "open": "Subscription",
+      "title": "Subscription",
+      "currentPlan": "Current plan",
+      "planFree": "Free",
+      "planPaid": "Doctor plan (paid)",
+      "freeIncludes": "The free plan lets you manage your profile and professional verification. Linking with patients and viewing the information they share requires the doctor plan.",
+      "paidIncludes": "Your doctor plan is active. Access to patient information also requires a verified professional credential and two-step verification.",
+      "pendingActivation": "The store reports an active subscription, but your doctor plan is not active yet. It may take a few minutes to activate.",
+      "paidTitle": "Doctor plan",
+      "paidDescription": "The doctor plan lets you link with your patients and view the health log, medications and documents they choose to share with you, according to their consent.",
+      "subscribe": "Subscribe",
+      "restore": "Restore purchases",
+      "manage": "Manage subscription",
+      "unavailable": "Subscriptions are not available in this version of the app.",
+      "noOffers": "No subscription options are available right now. Please try again later.",
+      "purchaseDone": "Thank you. Your purchase was received. Your doctor plan will be activated shortly.",
+      "purchaseFailed": "The purchase could not be completed. Please try again.",
+      "restoreDone": "Your purchases were restored.",
+      "restoreNone": "No active subscription was found for this store account.",
+      "restoreFailed": "Purchases could not be restored. Please try again.",
+      "manageFailed": "Could not open subscription management.",
+      "autoRenew": "Payment is charged to your {{store}} account when you confirm the purchase. The subscription renews automatically unless you cancel it at least 24 hours before the end of the current period. You can manage or cancel it in your {{store}} account settings.",
+      "storeApple": "App Store",
+      "storeGoogle": "Google Play",
+      "privacy": "Privacy notice",
+      "terms": "Terms of Use (EULA)",
+      "period": {
+        "weekly": "per week",
+        "monthly": "per month",
+        "twoMonth": "every 2 months",
+        "threeMonth": "every 3 months",
+        "sixMonth": "every 6 months",
+        "annual": "per year",
+        "lifetime": "one-time payment"
+      }
     }
   },
   "admin": {

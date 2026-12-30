@@ -23,6 +23,8 @@ import { setCurrentLanguage } from './src/lib/currentLanguage';
 import { verificationMessageKey } from './src/lib/verificationText';
 import { colors } from './src/theme/colors';
 import DoctorAppService from './src/services/doctorAppService';
+import DoctorSubscriptionScreen from './src/subscriptions/DoctorSubscriptionScreen';
+import { identifyDoctor, logOutDoctor } from './src/subscriptions/doctorPurchases';
 import RawChart from './src/components/RawChart';
 import PreVisitIntakeCard from './src/components/PreVisitIntakeCard';
 import { isPreVisitIntakeEnabled } from './src/config/preVisitIntake';
@@ -89,7 +91,8 @@ type Screen =
   | 'appointment'
   | 'inbox'
   | 'intakeDetail'
-  | 'adminReview';
+  | 'adminReview'
+  | 'subscription';
 
 const WEEKDAY_ORDER = [1, 2, 3, 4, 5, 6, 0]; // Mon→Sun for editor
 
@@ -201,6 +204,9 @@ export default function App() {
   useEffect(() => {
     const unsub = service.watchAuth(async (user) => {
       setUserEmail(user?.email || null);
+      // RevenueCat: identify by Firebase uid (webhook app_user_id) / reset on sign-out. Never throws.
+      if (user) void identifyDoctor(user.uid);
+      else void logOutDoctor();
       if (!user) {
         setScreen('auth');
         setProfile(null);
@@ -279,6 +285,7 @@ export default function App() {
 
   const handleSignOut = async () => {
     await clearUnlockSession();
+    await logOutDoctor();
     await service.signOut();
     setAuthHint(null);
     setMfaResolver(null);
@@ -810,11 +817,14 @@ export default function App() {
                 }}
               />
             )}
-            <GoldButton
-              label={profile?.doctorPlan ? t('doctorMode.plan.mockDisable') : t('doctorMode.plan.mockEnable')}
-              onPress={handlePlan}
-              disabled={busy}
-            />
+            <GoldButton label={t('doctorMode.subscription.open')} onPress={() => setScreen('subscription')} />
+            {__DEV__ && (
+              <GoldButton
+                label={profile?.doctorPlan ? t('doctorMode.plan.mockDisable') : t('doctorMode.plan.mockEnable')}
+                onPress={handlePlan}
+                disabled={busy}
+              />
+            )}
             {isAdminUser && (
               <GoldButton label={t('admin.button')} onPress={() => setScreen('adminReview')} />
             )}
@@ -862,6 +872,18 @@ export default function App() {
           <Text style={styles.sub}>{t('mfa.home.protected')}</Text>
           <Text style={styles.meta}>{t('mfa.home.smsBackupHint')}</Text>
         </ScrollView>
+      )}
+
+      {screen === 'subscription' && (
+        <DoctorSubscriptionScreen
+          profile={profile}
+          language={appLang === 'en' ? 'en' : 'es'}
+          onBack={() => setScreen('home')}
+          refreshProfile={async () => {
+            const p = await service.getDoctorProfile().catch(() => null);
+            if (p) setProfile(p);
+          }}
+        />
       )}
 
       {screen === 'profile' && (
