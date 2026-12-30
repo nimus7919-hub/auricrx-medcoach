@@ -1,5 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { getSubscriptionStatus } from './trialService';
+import { checkRevenueCatPremium, RevenueCatPremiumState } from './revenueCatService';
 import { PREMIUM_TRIAL_DAYS, isPremiumFeature } from '../config/premiumFeatures';
 import DeviceIdService from './deviceIdService';
 import PlayIntegrityService from './playIntegrityService';
@@ -21,6 +22,109 @@ export interface PremiumEntitlement {
   isPremium: boolean;
 }
 
+export interface ServerSubscriptionStatus {
+  ok?: boolean;
+  plan?: string;
+  status?: string;
+  active?: boolean;
+  isPremium?: boolean;
+  daysLeft?: number;
+  currentPeriodEnd?: string | null;
+  subscription?: { active?: boolean };
+}
+
+/**
+ * Pure entitlement merge:
+ * Premium is active if EITHER the RevenueCat "premium" entitlement is active
+ * OR the server subscription status reports an active pro/premium plan.
+ * Otherwise, an explicit server expired status drops the user to the free tier;
+ * if neither is authoritative, falls back to local trial state.
+ */
+export function mergeEntitlementState(input: {
+  revenueCatPremium: boolean;
+  serverStatus: ServerSubscriptionStatus | null | undefined;
+  localTrialStart?: string | null;
+  now?: Date;
+}): PremiumEntitlement {
+  const { revenueCatPremium, serverStatus, localTrialStart, now = new Date() } = input;
+
+  if (revenueCatPremium) {
+    return {
+      hasPremiumAccess: true,
+      isInTrial: false,
+      trialDaysRemaining: 0,
+      isPremium: true,
+    };
+  }
+
+  const serverIsPro =
+    (serverStatus?.plan === 'pro' && serverStatus?.status !== 'expired') ||
+    Boolean(serverStatus?.active || serverStatus?.isPremium || serverStatus?.subscription?.active);
+
+  if (serverIsPro) {
+    return {
+      hasPremiumAccess: true,
+      isInTrial: false,
+      trialDaysRemaining: 0,
+      isPremium: true,
+    };
+  }
+
+  if (serverStatus?.ok && (serverStatus.status === 'expired' || serverStatus.plan === 'expired')) {
+    return {
+      hasPremiumAccess: false,
+      isInTrial: false,
+      trialDaysRemaining: 0,
+      isPremium: false,
+    };
+  }
+
+  if (!localTrialStart) {
+    return {
+      hasPremiumAccess: true,
+      isInTrial: false,
+      trialDaysRemaining: PREMIUM_TRIAL_DAYS,
+      isPremium: false,
+    };
+  }
+
+  const trialStart = new Date(localTrialStart);
+  const daysSinceStart = Math.floor((now.getTime() - trialStart.getTime()) / (1000 * 60 * 60 * 24));
+  const daysRemaining = Math.max(0, PREMIUM_TRIAL_DAYS - daysSinceStart);
+
+  return {
+    hasPremiumAccess: daysRemaining > 0,
+    isInTrial: daysRemaining > 0,
+    trialDaysRemaining: daysRemaining,
+    trialStartDate: localTrialStart,
+    isPremium: false,
+  };
+}
+
+/**
+ * Merge server /api/me/subscription status with live RevenueCat entitlement state
+ * so store purchases unlock Pro immediately without waiting for webhook latency.
+ */
+export function mergeSubscriptionStatus<T extends ServerSubscriptionStatus>(
+  serverStatus: T | null | undefined,
+  rcState: Pick<RevenueCatPremiumState, 'isPremium' | 'expirationDate' | 'managementURL'> | null | undefined
+): (T & { source?: string; managementURL?: string | null }) | null {
+  if (rcState?.isPremium) {
+    return {
+      ...(serverStatus || ({} as T)),
+      ok: true,
+      plan: 'pro',
+      status: 'active',
+      active: true,
+      isPremium: true,
+      currentPeriodEnd: rcState.expirationDate ?? serverStatus?.currentPeriodEnd ?? null,
+      managementURL: rcState.managementURL ?? null,
+      source: 'revenuecat',
+    };
+  }
+  return serverStatus ? { ...serverStatus } : null;
+}
+
 class PremiumEntitlementService {
   private static instance: PremiumEntitlementService;
 
@@ -33,66 +137,33 @@ class PremiumEntitlementService {
 
   async checkPremiumAccess(): Promise<PremiumEntitlement> {
     try {
-      // Check if user has an active premium subscription from backend
+      let revenueCatPremium = false;
       try {
-        const subStatus = await getSubscriptionStatus() as {
-          ok?: boolean;
-          plan?: string;
-          status?: string;
-          active?: boolean;
-          isPremium?: boolean;
-          subscription?: { active?: boolean };
-        } | null;
-        // Server says the trial/subscription ended: the account is on the FREE tier,
-        // so premium features stay gated regardless of any local trial state.
-        if (subStatus?.ok && (subStatus.status === 'expired' || subStatus.plan === 'expired')) {
-          return {
-            hasPremiumAccess: false,
-            isInTrial: false,
-            trialDaysRemaining: 0,
-            isPremium: false,
-          };
-        }
-        if (subStatus?.active || subStatus?.isPremium || subStatus?.subscription?.active) {
-          return {
-            hasPremiumAccess: true,
-            isInTrial: false,
-            trialDaysRemaining: 0,
-            isPremium: true,
-          };
-        }
-      } catch (error) {
+        const rcState = await checkRevenueCatPremium();
+        revenueCatPremium = rcState.isPremium;
+      } catch {
+        revenueCatPremium = false;
+      }
+
+      if (revenueCatPremium) {
+        return mergeEntitlementState({ revenueCatPremium: true, serverStatus: null });
+      }
+
+      let subStatus: ServerSubscriptionStatus | null = null;
+      try {
+        subStatus = (await getSubscriptionStatus()) as ServerSubscriptionStatus | null;
+      } catch {
         console.log('Could not check backend subscription, checking local trial');
       }
 
-      // Check local trial status (shared across all premium features)
       const trialStartStr = await AsyncStorage.getItem(STORAGE_KEYS.PREMIUM_TRIAL_START);
-      
-      if (!trialStartStr) {
-        // No trial started yet
-        return {
-          hasPremiumAccess: true, // Can access to start trial
-          isInTrial: false,
-          trialDaysRemaining: PREMIUM_TRIAL_DAYS,
-          isPremium: false,
-        };
-      }
-
-      const trialStart = new Date(trialStartStr);
-      const now = new Date();
-      const daysSinceStart = Math.floor((now.getTime() - trialStart.getTime()) / (1000 * 60 * 60 * 24));
-      const daysRemaining = Math.max(0, PREMIUM_TRIAL_DAYS - daysSinceStart);
-
-      return {
-        hasPremiumAccess: daysRemaining > 0,
-        isInTrial: daysRemaining > 0,
-        trialDaysRemaining: daysRemaining,
-        trialStartDate: trialStartStr,
-        isPremium: false,
-      };
+      return mergeEntitlementState({
+        revenueCatPremium,
+        serverStatus: subStatus,
+        localTrialStart: trialStartStr,
+      });
     } catch (error) {
       console.error('Error checking premium access:', error);
-      // On error, allow access but mark as not premium
       return {
         hasPremiumAccess: true,
         isInTrial: false,
@@ -288,15 +359,23 @@ class PremiumEntitlementService {
 
   async isPremiumUser(): Promise<boolean> {
     try {
-      const subStatus = await getSubscriptionStatus() as {
-        active?: boolean;
-        isPremium?: boolean;
-        subscription?: { active?: boolean };
-      } | null;
-      if (subStatus?.active || subStatus?.isPremium || subStatus?.subscription?.active) {
+      const rcState = await checkRevenueCatPremium();
+      if (rcState.isPremium) return true;
+    } catch {
+      // Fall through to backend check
+    }
+
+    try {
+      const subStatus = (await getSubscriptionStatus()) as ServerSubscriptionStatus | null;
+      if (
+        (subStatus?.plan === 'pro' && subStatus?.status !== 'expired') ||
+        subStatus?.active ||
+        subStatus?.isPremium ||
+        subStatus?.subscription?.active
+      ) {
         return true;
       }
-    } catch (error) {
+    } catch {
       // Fall through to check local status
     }
 

@@ -36,6 +36,9 @@ import { getSubscriptionStatus } from "./../services/trialService";
 import { resolvePostLoginDestination } from "./../services/subscriptionAccess";
 import cloudSyncService from "./../services/cloudSyncService";
 import StripeCheckoutModal from "./../components/StripeCheckoutModal";
+import StorePaywallModal from "./../components/StorePaywallModal";
+import { configureRevenueCat, logOutRevenueCat, checkRevenueCatPremium } from "./../services/revenueCatService";
+import { mergeSubscriptionStatus } from "./../services/premiumEntitlementService";
 import * as Location from "expo-location";
 import { Audio } from "expo-audio";
 
@@ -310,6 +313,7 @@ export default function App() {
         console.warn('⚠️ Failed to sync reminders before sign-out:', syncError);
       }
       await authService.signOut();
+      await logOutRevenueCat().catch(() => {});
       remindersCloudReadyRef.current = false;
       remoteRemindersHadDataRef.current = false;
       allowEmptyRemindersPushRef.current = false;
@@ -2533,11 +2537,24 @@ async function sendAi(reminders, rxPhotos, meds, supplements, herbs, theme, fast
       (async () => {
         try {
           console.log('📊 Loading subscription status...');
+          if (user?.uid) {
+            await configureRevenueCat(user.uid).catch(() => {});
+          }
+          const rcState = await checkRevenueCatPremium().catch(() => ({
+            configured: false,
+            isPremium: false,
+            managementURL: null,
+            expirationDate: null,
+          }));
           const liveFirebaseUser = user.firebaseUser || authService.getCurrentUser();
           if (!liveFirebaseUser) {
             console.warn('⚠️ Skipping subscription fetch — auth not ready');
+            if (rcState.isPremium) {
+              setSubscriptionStatus(mergeSubscriptionStatus(null, rcState));
+            }
           } else {
-            const status = await getSubscriptionStatus(liveFirebaseUser);
+            const rawStatus = await getSubscriptionStatus(liveFirebaseUser);
+            const status = mergeSubscriptionStatus(rawStatus, rcState);
             if (status?.ok) {
               console.log('✅ Subscription status loaded:', status);
               setSubscriptionStatus(status);
@@ -3253,32 +3270,54 @@ const handleAskMedicalAI = async () => {
         onDismiss={hideAlert}
     />
 
-    {/* Stripe Checkout Modal */}
-    <StripeCheckoutModal
-      visible={showCheckout}
-      onClose={() => setShowCheckout(false)}
-      theme={theme}
-      country={region === 'US' ? 'US' : userCountry || (userData?.country || 'US')}
-      onSuccess={async () => {
-        // Refresh subscription status after successful payment
-        try {
-          const status = await getSubscriptionStatus(user?.firebaseUser);
-          if (status.ok) {
-            setSubscriptionStatus(status);
-            // If user was on auth screen (resubscribing), close it and go to dashboard
+    {/* Store Paywall Modal on native (Google Play / App Store via RevenueCat); Stripe fallback on web */}
+    {Platform.OS === 'web' ? (
+      <StripeCheckoutModal
+        visible={showCheckout}
+        onClose={() => setShowCheckout(false)}
+        theme={theme}
+        country={region === 'US' ? 'US' : userCountry || (userData?.country || 'US')}
+        onSuccess={async () => {
+          try {
+            const status = await getSubscriptionStatus(user?.firebaseUser);
+            if (status.ok) {
+              setSubscriptionStatus(status);
+              if (showAuth) {
+                setShowAuth(false);
+                setRoute('dashboard');
+                setShowResubscribeButton(false);
+              }
+              setShowCheckout(false);
+            }
+          } catch (error) {
+            console.error('Failed to refresh subscription status:', error);
+          }
+        }}
+      />
+    ) : (
+      <StorePaywallModal
+        visible={showCheckout}
+        onClose={() => setShowCheckout(false)}
+        onSuccess={async () => {
+          try {
+            const rcState = await checkRevenueCatPremium().catch(() => null);
+            const rawStatus = await getSubscriptionStatus(user?.firebaseUser).catch(() => null);
+            const merged = mergeSubscriptionStatus(rawStatus, rcState);
+            if (merged?.ok) {
+              setSubscriptionStatus(merged);
+            }
             if (showAuth) {
               setShowAuth(false);
               setRoute('dashboard');
               setShowResubscribeButton(false);
             }
-            // Close checkout modal
             setShowCheckout(false);
+          } catch (error) {
+            console.error('Failed to refresh subscription status:', error);
           }
-        } catch (error) {
-          console.error('Failed to refresh subscription status:', error);
-        }
-      }}
-    />
+        }}
+      />
+    )}
 
     {/* Subscription Expired Modal */}
     <SubscriptionExpiredModal
