@@ -36,10 +36,23 @@ class PremiumEntitlementService {
       // Check if user has an active premium subscription from backend
       try {
         const subStatus = await getSubscriptionStatus() as {
+          ok?: boolean;
+          plan?: string;
+          status?: string;
           active?: boolean;
           isPremium?: boolean;
           subscription?: { active?: boolean };
         } | null;
+        // Server says the trial/subscription ended: the account is on the FREE tier,
+        // so premium features stay gated regardless of any local trial state.
+        if (subStatus?.ok && (subStatus.status === 'expired' || subStatus.plan === 'expired')) {
+          return {
+            hasPremiumAccess: false,
+            isInTrial: false,
+            trialDaysRemaining: 0,
+            isPremium: false,
+          };
+        }
         if (subStatus?.active || subStatus?.isPremium || subStatus?.subscription?.active) {
           return {
             hasPremiumAccess: true,
