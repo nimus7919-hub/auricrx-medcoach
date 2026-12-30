@@ -3483,16 +3483,15 @@ async function verifyUser(req, res, next) {
         SET plan = 'expired', grace_expires_at = NOW() + INTERVAL '30 days'
         WHERE user_id = ${uid}
       `;
-      // `reason` is kept for existing clients; all fields are machine codes (no English prose).
-      return res.status(401).json(errorBody('SUBSCRIPTION_EXPIRED', { reason: 'SUBSCRIPTION_EXPIRED' }));
+      profile = { ...profile, plan: 'expired' };
     }
 
-    // Check expired accounts
-    if (profile.plan === 'expired') {
-      if (profile.grace_expires_at && now > new Date(profile.grace_expires_at)) {
-        return res.status(401).json(errorBody('ACCOUNT_DELETED', { reason: 'ACCOUNT_DELETED' }));
-      }
-      return res.status(401).json(errorBody('SUBSCRIPTION_EXPIRED', { reason: 'SUBSCRIPTION_EXPIRED' }));
+    // Expired accounts continue on the FREE tier: they stay signed in and can read and
+    // sync their own data. Premium features are gated separately (client entitlement checks).
+    // Never answer 401 here: the app treats a repeated 401 as an invalid session.
+    // Accounts explicitly marked deleted stay blocked.
+    if (profile.plan === 'deleted') {
+      return res.status(403).json(errorBody('ACCOUNT_DELETED', { reason: 'ACCOUNT_DELETED' }));
     }
 
     // Attach profile to request
