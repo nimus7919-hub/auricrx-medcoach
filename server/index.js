@@ -81,6 +81,7 @@ app.use(['/debug', '/admin', '/api/admin', '/test-tools'], requireDevelopmentAdm
 const HEALTH_SAFETY_PROMPT = "You are a general health-information assistant, not a doctor. Do not diagnose, name likely conditions, or tell users to start, stop or change medicines or doses. Encourage consulting a licensed professional. If emergency signs appear, tell the user to call 911. Answer in the user's language. Use only information actually provided in the conversation. " + readingGuard.READINGS_PROMPT_RULE;
 
 require('./compliance')(app, require('./neon').neonClient, () => stripe);
+const inactiveCleanup = require('./inactive-account-cleanup');
 
 // --- Your routes here ---
 
@@ -3170,85 +3171,14 @@ app.post('/api/stripe/webhook', express.raw({ type: 'application/json' }), async
  * POST /api/admin/cleanup-expired-accounts
  */
 app.post('/api/admin/cleanup-expired-accounts', async (req, res) => {
-  try {
-    // Only allow if admin key is provided (set in env)
-    const adminKey = process.env.ADMIN_CLEANUP_KEY;
-    if (!adminKey || req.headers['x-admin-key'] !== adminKey) {
-      return res.status(401).json({ ok: false, error: 'unauthorized' });
-    }
-
-    console.log('🧹 Starting cleanup of expired accounts...');
-
-    // Find users whose grace period has expired
-    const expiredUsers = await neonClient`
-      SELECT user_id, email 
-      FROM user_profiles 
-      WHERE plan = 'expired' 
-        AND grace_expires_at IS NOT NULL 
-        AND grace_expires_at < NOW()
-    `;
-
-    console.log(`📋 Found ${expiredUsers.length} accounts past grace period`);
-
-    let deletedCount = 0;
-    for (const expiredUser of expiredUsers) {
-      const userId = expiredUser.user_id;
-      
-      try {
-        // Delete all user data
-        await neonClient`
-          DELETE FROM health_data WHERE user_id = ${userId}
-        `;
-        await neonClient`
-          DELETE FROM user_medications WHERE user_id = ${userId}
-        `;
-        await neonClient`
-          DELETE FROM user_supplements WHERE user_id = ${userId}
-        `;
-        await neonClient`
-          DELETE FROM user_symptoms WHERE user_id = ${userId}
-        `;
-        await neonClient`
-          DELETE FROM user_doctors WHERE user_id = ${userId}
-        `;
-        await neonClient`
-          DELETE FROM user_fasting_profiles WHERE user_id = ${userId}
-        `;
-        await neonClient`
-          DELETE FROM medication_contributions WHERE user_id = ${userId}
-        `;
-        await neonClient`
-          DELETE FROM supplement_contributions WHERE user_id = ${userId}
-        `;
-        
-        // Mark profile as deleted (don't delete profile to keep audit trail)
-        await neonClient`
-          UPDATE user_profiles
-          SET plan = 'deleted',
-              grace_expires_at = NULL
-          WHERE user_id = ${userId}
-        `;
-
-        console.log(`🗑️ Deleted data for user ${userId} (${expiredUser.email})`);
-        deletedCount++;
-      } catch (error) {
-        console.error(`❌ Failed to delete data for user ${userId}:`, error);
-      }
-    }
-
-    res.json({
-      ok: true,
-      deletedCount,
-      message: `Deleted data for ${deletedCount} expired accounts`
-    });
-  } catch (error) {
-    console.error('❌ Cleanup job failed:', error);
-    res.status(500).json({
-      ok: false,
-      error: 'cleanup_failed',
-      message: error.message
-    });
+  // Disabled (owner decision, Dec 30 2026): expired accounts move to the free version and keep their data.
+  // This endpoint used to delete the data of expired accounts after the 30-day grace period.
+  // Inactive free accounts are handled only by the inactive-account cleanup (warning first).
+  const adminKey = process.env.ADMIN_CLEANUP_KEY;
+  if (!adminKey || req.headers['x-admin-key'] !== adminKey) {
+    return res.status(401).json({ ok: false, error: 'unauthorized' });
   }
+  return res.status(410).json({ ok: false, error: 'expired_account_cleanup_disabled' });
 });
 
 /**
@@ -3431,6 +3361,7 @@ async function requireMeAuth(req, res, next) {
     if (typeof uid !== 'string' || !uid) throw new AuthError('Invalid token identity');
     req.userId = uid;
     req.decodedToken = decoded;
+    try { inactiveCleanup.touchActivity(require('./neon').neonClient, uid); } catch (e) { /* activity tracking never blocks a request */ }
     next();
   } catch (error) {
     console.error('❌ /api/me auth failed:', error.message);
@@ -3497,6 +3428,7 @@ async function verifyUser(req, res, next) {
     // Attach profile to request
     req.profile = profile;
     req.userId = uid;
+    try { inactiveCleanup.touchActivity(require('./neon').neonClient, uid); } catch (e) { /* activity tracking never blocks a request */ }
     next();
   } catch (error) {
     console.error('❌ User verification failed:', error.message);
@@ -3741,6 +3673,33 @@ const {
 } = require('./previsit-intake');
 const previsitMounted = mountPreVisitIntakeRoutes(app, { verifyUser, verifyDoctorAuth });
 startPurgeScheduler(previsitMounted.service);
+
+// Inactive free-account cleanup: additive schema, then a daily in-process pass.
+// INACTIVE_ACCOUNT_CLEANUP_ENABLED=false turns it off. No transactional email sender is configured,
+// so warnings cannot be sent and no account is deleted (a warning must actually be sent first).
+(async () => {
+  try {
+    const sql = require('./neon').neonClient;
+    await inactiveCleanup.ensureSchema(sql);
+    const admin = require('./firebase-admin');
+    const { getDoctorFirestore } = require('./doctor-firestore');
+    inactiveCleanup.startInactiveAccountCleanupScheduler({
+      sql,
+      getAuthUser: async (uid) => {
+        const user = await admin.auth().getUser(uid);
+        return { email: user.email || null, customClaims: user.customClaims || {} };
+      },
+      isDoctor: async (uid) => {
+        const snap = await getDoctorFirestore().collection('doctorProfiles').doc(uid).get();
+        return snap.exists;
+      },
+      sendWarning: null,
+      deleteAccount: (uid) => require('./compliance').deleteAccountCompletely(sql, uid, () => stripe),
+    });
+  } catch (e) {
+    console.error('[inactive-cleanup] setup failed; job not started', e?.code || e?.name || 'error');
+  }
+})();
 
 app.listen(port, () => {
   logPrivacy.metaLog({ event: 'api_started', port: Number(port) || port, node: process.version });
