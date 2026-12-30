@@ -14,7 +14,12 @@ module.exports = ({ config }) => {
     }
     return plugin;
   });
+  // RevenueCat public SDK keys (set via EAS env vars; when absent, in-app purchases stay hidden).
+  const revenueCat = {
+    androidApiKey: process.env.EXPO_PUBLIC_REVENUECAT_ANDROID_KEY || config.extra?.revenueCat?.androidApiKey || '',
+    iosApiKey: process.env.EXPO_PUBLIC_REVENUECAT_IOS_KEY || config.extra?.revenueCat?.iosApiKey || '',
+  };
   // iOS Firebase config comes from the EAS file env var GOOGLE_SERVICES_INFO_PLIST (kept out of git).
   const ios = { ...config.ios, googleServicesFile: process.env.GOOGLE_SERVICES_INFO_PLIST || config.ios?.googleServicesFile };
-  return { ...config, ios, plugins, extra: { ...config.extra, googleAuth } };
+  return { ...config, ios, plugins, extra: { ...config.extra, googleAuth, revenueCat } };
 };

@@ -2,6 +2,7 @@ import { getRegion } from '../services/region';
 import RegionSettings from '../components/RegionSettings';
 import { resetSearchLocationConsent } from "../lib/locationPermission";
 import uiI18n from "../i18n";
+import { openManageSubscription, restorePurchases, isRevenueCatConfigured } from "../services/revenueCatService";
 import { useTranslation as useUILanguage } from "react-i18next";
 import { View, Text, TouchableOpacity, ScrollView, Alert, Linking } from "react-native";
 import { useWallpaper } from "./../contexts/WallpaperContext";
@@ -611,6 +612,59 @@ export default function createSettings(getScope) {
                   textAlign: 'center'
                 }}>
                   {S.cancelMembership || uiI18n.t("settings.cancelMembership")}
+                </DynamicText>
+              </TouchableOpacity>
+            )}
+
+            {/* Store subscription management link (Google Play / App Store) */}
+            <TouchableOpacity
+              onPress={() => openManageSubscription(subscriptionStatus?.managementURL)}
+              style={[styles.settingsButton, {
+                marginTop: 10,
+                backgroundColor: '#141927',
+                borderColor: '#D4AF37',
+                borderWidth: 1.5,
+                borderRadius: 12,
+                paddingVertical: 12,
+                paddingHorizontal: 16,
+                alignItems: 'center',
+                justifyContent: 'center',
+              }]}
+            >
+              <DynamicText type="card" style={{
+                fontFamily: 'Inter_600SemiBold',
+                color: '#F5E6B3',
+                fontSize: 14,
+                textAlign: 'center',
+              }}>
+                {t('subscription.paywall.manageSubscription')}
+              </DynamicText>
+            </TouchableOpacity>
+
+            {isRevenueCatConfigured() && (
+              <TouchableOpacity
+                onPress={async () => {
+                  const res = await restorePurchases();
+                  const store = Platform.OS === 'ios'
+                    ? t('subscription.paywall.storeIos')
+                    : t('subscription.paywall.storeAndroid');
+                  if (!res.ok) {
+                    Alert.alert(t('common.error'), t('subscription.paywall.restoreErrorBody'));
+                  } else if (res.isPremium) {
+                    Alert.alert(t('subscription.paywall.restoreSuccessTitle'), t('subscription.paywall.restoreSuccessBody'));
+                  } else {
+                    Alert.alert(t('subscription.paywall.restoreNoneTitle'), t('subscription.paywall.restoreNoneBody', { store }));
+                  }
+                }}
+                style={{ marginTop: 10, paddingVertical: 8, alignItems: 'center' }}
+              >
+                <DynamicText type="card" style={{
+                  fontFamily: 'Inter_600SemiBold',
+                  color: '#F5E6B3',
+                  fontSize: 13,
+                  textDecorationLine: 'underline',
+                }}>
+                  {t('subscription.restorePurchases')}
                 </DynamicText>
               </TouchableOpacity>
             )}

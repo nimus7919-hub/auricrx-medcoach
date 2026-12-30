@@ -1,6 +1,6 @@
 {
   "name": "auricrx-medcoach",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "main": "index.js",
   "scripts": {
     "start": "expo start",
@@ -27,6 +27,7 @@
   },
   "packageManager": "npm@10.9.3",
   "dependencies": {
+    "@auricrx/doctor-core": "file:packages/doctor-core",
     "@expo-google-fonts/inter": "^0.2.3",
     "@expo/vector-icons": "^14.1.0",
     "@neondatabase/serverless": "^1.0.1",
@@ -77,6 +78,7 @@
     "expo-updates": "~0.28.18",
     "expo-video": "^2.2.2",
     "expo-web-browser": "~14.2.0",
+    "firebase": "^12.10.0",
     "html2canvas": "^1.4.1",
     "i18next": "^25.6.0",
     "jspdf": "^3.0.3",
@@ -86,14 +88,13 @@
     "react-native": "0.79.6",
     "react-native-dotenv": "^3.4.11",
     "react-native-html-to-pdf": "^1.3.0",
+    "react-native-purchases": "^9.15.3",
     "react-native-safe-area-context": "5.4.0",
     "react-native-screens": "~4.11.1",
     "react-native-svg": "15.11.2",
     "react-native-webview": "13.13.5",
     "xlsx": "^0.18.5",
-    "zod": "^3.25.76",
-    "firebase": "^12.10.0",
-    "@auricrx/doctor-core": "file:packages/doctor-core"
+    "zod": "^3.25.76"
   },
   "devDependencies": {
     "@babel/core": "^7.20.0",
